@@ -1,0 +1,37 @@
+name: ci merchant-service
+on:
+  push:
+    branches: ['svc/merchant-service/main', 'svc/merchant-service/dev']
+  pull_request:
+    branches: ['svc/merchant-service/main', 'svc/merchant-service/dev']
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: mvn -B verify
+      - run: docker build -t merchant-service .
+  image:
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/svc/merchant-service/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and push image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY/merchant-service" | tr '[:upper:]' '[:lower:]')"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push --all-tags "$IMAGE"
