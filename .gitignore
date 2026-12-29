@@ -1,0 +1,11 @@
+target/
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.import_linter_cache/
+.idea/
+.vscode/
+.env
+*.log
+docs/

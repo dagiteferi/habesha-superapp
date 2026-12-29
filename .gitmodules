@@ -1,0 +1,92 @@
+[submodule "platform"]
+	path = platform
+	url = ../habesha-superapp.git
+	branch = svc/platform/dev
+[submodule "platform-py"]
+	path = platform-py
+	url = ../habesha-superapp.git
+	branch = svc/platform-py/dev
+[submodule "mocks/mock-server"]
+	path = mocks/mock-server
+	url = ../habesha-superapp.git
+	branch = svc/mock-server/dev
+[submodule "services/api-gateway"]
+	path = services/api-gateway
+	url = ../habesha-superapp.git
+	branch = svc/api-gateway/dev
+[submodule "services/identity-service"]
+	path = services/identity-service
+	url = ../habesha-superapp.git
+	branch = svc/identity-service/dev
+[submodule "services/onboarding-service"]
+	path = services/onboarding-service
+	url = ../habesha-superapp.git
+	branch = svc/onboarding-service/dev
+[submodule "services/verification-service"]
+	path = services/verification-service
+	url = ../habesha-superapp.git
+	branch = svc/verification-service/dev
+[submodule "services/party-service"]
+	path = services/party-service
+	url = ../habesha-superapp.git
+	branch = svc/party-service/dev
+[submodule "services/customer360-service"]
+	path = services/customer360-service
+	url = ../habesha-superapp.git
+	branch = svc/customer360-service/dev
+[submodule "services/risk-service"]
+	path = services/risk-service
+	url = ../habesha-superapp.git
+	branch = svc/risk-service/dev
+[submodule "services/wallet-service"]
+	path = services/wallet-service
+	url = ../habesha-superapp.git
+	branch = svc/wallet-service/dev
+[submodule "services/notification-service"]
+	path = services/notification-service
+	url = ../habesha-superapp.git
+	branch = svc/notification-service/dev
+[submodule "services/payment-service"]
+	path = services/payment-service
+	url = ../habesha-superapp.git
+	branch = svc/payment-service/dev
+[submodule "services/merchant-service"]
+	path = services/merchant-service
+	url = ../habesha-superapp.git
+	branch = svc/merchant-service/dev
+[submodule "services/integration-service"]
+	path = services/integration-service
+	url = ../habesha-superapp.git
+	branch = svc/integration-service/dev
+[submodule "services/reporting-service"]
+	path = services/reporting-service
+	url = ../habesha-superapp.git
+	branch = svc/reporting-service/dev
+[submodule "services/miniapp-service"]
+	path = services/miniapp-service
+	url = ../habesha-superapp.git
+	branch = svc/miniapp-service/dev
+[submodule "services/loan-savings-service"]
+	path = services/loan-savings-service
+	url = ../habesha-superapp.git
+	branch = svc/loan-savings-service/dev
+[submodule "services/chat-service"]
+	path = services/chat-service
+	url = ../habesha-superapp.git
+	branch = svc/chat-service/dev
+[submodule "services/card-service"]
+	path = services/card-service
+	url = ../habesha-superapp.git
+	branch = svc/card-service/dev
+[submodule "services/ussd-service"]
+	path = services/ussd-service
+	url = ../habesha-superapp.git
+	branch = svc/ussd-service/dev
+[submodule "services/fraud-service"]
+	path = services/fraud-service
+	url = ../habesha-superapp.git
+	branch = svc/fraud-service/dev
+[submodule "services/scoring-service"]
+	path = services/scoring-service
+	url = ../habesha-superapp.git
+	branch = svc/scoring-service/dev
