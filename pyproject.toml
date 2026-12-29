@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scoring-service"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "uvicorn", "sqlalchemy", "alembic", "psycopg[binary]"]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "import-linter", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.importlinter]
+root_package = "scoring"
+
+[[tool.importlinter.contracts]]
+name = "adapters, application, domain"
+type = "layers"
+layers = ["scoring.adapters", "scoring.application", "scoring.domain"]

@@ -1,0 +1,38 @@
+name: ci scoring-service
+on:
+  push:
+    branches: ['svc/scoring-service/main', 'svc/scoring-service/dev']
+  pull_request:
+    branches: ['svc/scoring-service/main', 'svc/scoring-service/dev']
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: lint-imports
+      - run: pytest
+      - run: docker build -t scoring-service .
+  image:
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/svc/scoring-service/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and push image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY/scoring-service" | tr '[:upper:]' '[:lower:]')"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push --all-tags "$IMAGE"
