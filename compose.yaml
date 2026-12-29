@@ -1,0 +1,24 @@
+services:
+  customer360-service:
+    build: .
+    ports: ["8085:8080"]
+    environment:
+      ENVIRONMENT: dev
+      DB_URL: jdbc:postgresql://customer360-db:5432/app
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    depends_on:
+      customer360-db: {condition: service_healthy}
+  customer360-db:
+    image: postgres:17-alpine
+    ports: ["5437:5432"]
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes: ["customer360-db-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      retries: 20
+volumes:
+  customer360-db-data:
