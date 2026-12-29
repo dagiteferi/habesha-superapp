@@ -1,0 +1,4 @@
+services:
+  mock-server:
+    build: .
+    ports: ["8110:8080"]
