@@ -15,6 +15,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
+import et.superapp.identity.adapter.out.crypto.LocalJwtTokenService;
 import et.superapp.identity.adapter.out.provider.sms.FakeSmsSenderAdapter;
 import et.superapp.identity.adapter.out.ratelimit.InMemorySlidingWindowRateLimiter;
 import et.superapp.identity.application.port.out.TokenIssuerPort;
@@ -49,16 +50,13 @@ import tools.jackson.databind.json.JsonMapper;
         "identity.keycloak.enabled=false",
         "identity.outbox.enabled=false",
         "identity.sms.mode=fake",
-        "spring.kafka.bootstrap-servers=localhost:19092",
-        "identity.jwt.local-signing-secret=dGVzdC1zZWNyZXQta2V5LWZvci1zZWN1cml0eS10ZXN0cy0zMmJ5dGVz"
+        "spring.kafka.bootstrap-servers=localhost:19092"
 })
 @AutoConfigureMockMvc
 @Testcontainers
 class SecurityControlsIntegrationTest {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("(\\d{6})");
-    private static final byte[] TEST_KEY = java.util.Base64.getDecoder()
-            .decode("dGVzdC1zZWNyZXQta2V5LWZvci1zZWN1cml0eS10ZXN0cy0zMmJ5dGVz");
 
     @Container
     @ServiceConnection
@@ -75,6 +73,9 @@ class SecurityControlsIntegrationTest {
 
     @Autowired
     private TokenIssuerPort tokenIssuer;
+
+    @Autowired
+    private LocalJwtTokenService localJwtTokenService;
 
     @Autowired
     private IdentityProperties properties;
@@ -114,17 +115,18 @@ class SecurityControlsIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         // Expired token -> 401
-        String expired = signHs256(baseClaims(properties.jwt().issuer(), properties.jwt().audience(), -60), TEST_KEY);
+        byte[] signingKey = localJwtTokenService.signingKeyBytes();
+        String expired = signHs256(baseClaims(properties.jwt().issuer(), properties.jwt().audience(), -60), signingKey);
         mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
 
         // Wrong audience -> 401
-        String wrongAud = signHs256(baseClaims(properties.jwt().issuer(), "other-api", 300), TEST_KEY);
+        String wrongAud = signHs256(baseClaims(properties.jwt().issuer(), "other-api", 300), signingKey);
         mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongAud))
                 .andExpect(status().isUnauthorized());
 
         // Wrong issuer -> 401
-        String wrongIss = signHs256(baseClaims("https://evil.example/realm", properties.jwt().audience(), 300), TEST_KEY);
+        String wrongIss = signHs256(baseClaims("https://evil.example/realm", properties.jwt().audience(), 300), signingKey);
         mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongIss))
                 .andExpect(status().isUnauthorized());
 
