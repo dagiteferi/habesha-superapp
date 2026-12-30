@@ -66,7 +66,21 @@ class IdentityModeGuardTest {
     @Test
     void allowsKeycloakByDefaultWithoutSpecialProfile() {
         MockEnvironment env = new MockEnvironment();
-        assertThatCode(() -> new IdentityModeGuard(props("prod", true), env).afterPropertiesSet())
+        IdentityProperties kcHttp = new IdentityProperties(
+                "prod", UUID.randomUUID(), 300, 300, 3, 5, 15, 900, 604800, 120, 180, 24,
+                new IdentityProperties.RateLimit(5, 5),
+                new IdentityProperties.Sms("http", "http://sms.internal", 1000, 1000),
+                new IdentityProperties.Keycloak(
+                        true, "http://keycloak:8080",
+                        "superapp-customers", "superapp-staff",
+                        "identity-service", "secret",
+                        "identity-service-staff", "secret",
+                        1000, 1000),
+                new IdentityProperties.Jwt(
+                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "", "", ""),
+                new IdentityProperties.Crypto("", "", ""),
+                new IdentityProperties.Outbox(false, 1000, 50));
+        assertThatCode(() -> new IdentityModeGuard(kcHttp, env).afterPropertiesSet())
                 .doesNotThrowAnyException();
     }
 
@@ -128,5 +142,36 @@ class IdentityModeGuardTest {
         assertThatThrownBy(() -> new LocalJwtTokenService(props("dev", true), noProfile))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("JWT_LOCAL_SIGNING_SECRET");
+    }
+
+    @Test
+    void refusesFakeSmsOutsideDevAndTestAndInProdOrStaging() {
+        MockEnvironment noProfile = new MockEnvironment();
+        assertThatThrownBy(() -> new IdentityModeGuard(props("dev", true), noProfile).afterPropertiesSet())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("fake SMS");
+
+        MockEnvironment devProfile = new MockEnvironment();
+        devProfile.setActiveProfiles("dev");
+        for (String envName : List.of("prod", "production", "staging")) {
+            assertThatThrownBy(() -> new IdentityModeGuard(props(envName, true), devProfile).afterPropertiesSet())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("fake");
+        }
+
+        // HTTP SMS mode is allowed in prod without dev/test profile
+        IdentityProperties httpProd = new IdentityProperties(
+                "prod", UUID.randomUUID(), 300, 300, 3, 5, 15, 900, 604800, 120, 180, 24,
+                new IdentityProperties.RateLimit(5, 5),
+                new IdentityProperties.Sms("http", "http://sms.internal", 1000, 1000),
+                new IdentityProperties.Keycloak(
+                        true, "http://keycloak:8080",
+                        "superapp-customers", "superapp-staff",
+                        "identity-service", "s", "identity-service-staff", "s", 1000, 1000),
+                new IdentityProperties.Jwt("https://a", "https://b", "superapp-api", "", "", ""),
+                new IdentityProperties.Crypto("", "", ""),
+                new IdentityProperties.Outbox(false, 1000, 50));
+        assertThatCode(() -> new IdentityModeGuard(httpProd, noProfile).afterPropertiesSet())
+                .doesNotThrowAnyException();
     }
 }

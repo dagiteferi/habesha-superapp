@@ -9,17 +9,19 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
- * In-memory fake SMS sender for local dev and automated tests.
+ * In-memory fake SMS sender for explicit {@code dev} and {@code test} profiles only.
  * Follows docs/mocks/sms.md test suffixes:
  * - ending in 0002 -> rejected
  * - ending in 0003 -> simulated timeout
  * - all others -> accepted
  */
 @Component
-@ConditionalOnProperty(name = "identity.sms.mode", havingValue = "fake", matchIfMissing = true)
+@Profile({"dev", "test"})
+@ConditionalOnProperty(name = "identity.sms.mode", havingValue = "fake")
 public class FakeSmsSenderAdapter implements SmsSenderPort {
 
     private final Map<String, List<SentMessage>> inbox = new ConcurrentHashMap<>();

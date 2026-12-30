@@ -58,7 +58,7 @@ identity:
     otp-per-minute: ${OTP_RATE_LIMIT_PER_MIN:5}
     login-per-minute: ${LOGIN_RATE_LIMIT_PER_MIN:5}
   sms:
-    mode: ${SMS_MODE:fake}
+    mode: ${SMS_MODE:http}
     provider-url: ${SMS_PROVIDER_URL:http://localhost:8099}
     connect-timeout-ms: ${SMS_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${SMS_READ_TIMEOUT_MS:3000}

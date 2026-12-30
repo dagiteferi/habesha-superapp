@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClientException;
 
 /** Calls POST /mock/sms/messages (or compatible SMS gateway) with strict timeouts. Never logs text or phone. */
 @Component
-@ConditionalOnProperty(name = "identity.sms.mode", havingValue = "http")
+@ConditionalOnProperty(name = "identity.sms.mode", havingValue = "http", matchIfMissing = true)
 public class MockServerSmsSenderAdapter implements SmsSenderPort {
 
     private static final Logger log = LoggerFactory.getLogger(MockServerSmsSenderAdapter.class);

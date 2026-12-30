@@ -8,8 +8,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
- * Fails fast on startup if Keycloak is disabled outside an explicit {@code dev} or {@code test}
- * Spring profile, or whenever {@code identity.environment} is production/staging.
+ * Fails fast on startup if Keycloak is disabled or fake SMS is enabled outside an explicit
+ * {@code dev} or {@code test} Spring profile, or whenever {@code identity.environment} is
+ * production/staging.
  */
 @Component
 public class IdentityModeGuard implements InitializingBean {
@@ -31,6 +32,8 @@ public class IdentityModeGuard implements InitializingBean {
                 ? ""
                 : properties.environment().trim().toLowerCase(Locale.ROOT);
         boolean keycloakEnabled = properties.keycloak() != null && properties.keycloak().enabled();
+        boolean fakeSms = properties.sms() != null
+                && "fake".equalsIgnoreCase(properties.sms().mode());
         boolean hasLocalProfile = Arrays.stream(environment.getActiveProfiles())
                 .anyMatch(LOCAL_ALLOWED_PROFILES::contains);
 
@@ -42,6 +45,17 @@ public class IdentityModeGuard implements InitializingBean {
             if (!hasLocalProfile) {
                 throw new IllegalStateException(
                         "Refusing to start: local identity provider requires an explicit 'dev' or 'test' Spring profile");
+            }
+        }
+
+        if (fakeSms) {
+            if (DISALLOWED_ENVS.contains(envName)) {
+                throw new IllegalStateException(
+                        "Refusing to start: identity.sms.mode=fake is forbidden in environment=" + envName);
+            }
+            if (!hasLocalProfile) {
+                throw new IllegalStateException(
+                        "Refusing to start: fake SMS sender requires an explicit 'dev' or 'test' Spring profile");
             }
         }
     }
