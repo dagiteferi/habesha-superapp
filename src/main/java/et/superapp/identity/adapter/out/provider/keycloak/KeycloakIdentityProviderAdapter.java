@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -43,7 +44,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
 
     private final IdentityProperties.Keycloak config;
     private final RestClient restClient;
-    private volatile CachedAdminToken cachedAdminToken;
+    private final Map<String, CachedAdminToken> cachedServiceTokens = new ConcurrentHashMap<>();
 
     public KeycloakIdentityProviderAdapter(IdentityProperties properties) {
         this.config = properties.keycloak();
@@ -113,7 +114,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         try {
             restClient.delete()
                     .uri("/admin/realms/{realm}/sessions/{sessionId}", realm, externalSessionId)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                     .retrieve()
                     .toBodilessEntity();
         } catch (HttpClientErrorException.NotFound ignored) {
@@ -132,7 +133,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         try {
             restClient.post()
                     .uri("/admin/realms/{realm}/users/{userId}/logout", realm, subjectId)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                     .retrieve()
                     .toBodilessEntity();
         } catch (HttpClientErrorException.NotFound ignored) {
@@ -148,7 +149,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         try {
             restClient.put()
                     .uri("/admin/realms/{realm}/users/{userId}/reset-password", config.customerRealm(), subjectId)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(config.customerRealm()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("type", "password", "value", newPin, "temporary", false))
                     .retrieve()
@@ -205,7 +206,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         String realm = config.staffRealm();
         List<Map<String, Object>> currentRoles = restClient.get()
                 .uri("/admin/realms/{realm}/users/{userId}/role-mappings/realm", realm, subjectId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
         if (currentRoles != null && !currentRoles.isEmpty()) {
@@ -218,7 +219,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
             if (!removable.isEmpty()) {
                 restClient.method(org.springframework.http.HttpMethod.DELETE)
                         .uri("/admin/realms/{realm}/users/{userId}/role-mappings/realm", realm, subjectId)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(removable)
                         .retrieve()
@@ -266,7 +267,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         try {
             ResponseEntity<Void> response = restClient.post()
                     .uri("/admin/realms/{realm}/users", realm)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(payload)
                     .retrieve()
@@ -298,13 +299,13 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         List<Map<String, Object>> representations = roleNames.stream()
                 .map(name -> restClient.get()
                         .uri("/admin/realms/{realm}/roles/{roleName}", realm, name)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                         .retrieve()
                         .body(MAP_TYPE))
                 .toList();
         restClient.post()
                 .uri("/admin/realms/{realm}/users/{userId}/role-mappings/realm", realm, subjectId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(representations)
                 .retrieve()
@@ -314,7 +315,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
     private Map<String, Object> getUserRepresentation(String realm, String subjectId) {
         Map<String, Object> user = restClient.get()
                 .uri("/admin/realms/{realm}/users/{userId}", realm, subjectId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                 .retrieve()
                 .body(MAP_TYPE);
         if (user == null) {
@@ -326,7 +327,7 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
     private void putUserRepresentation(String realm, String subjectId, Map<String, Object> user) {
         restClient.put()
                 .uri("/admin/realms/{realm}/users/{userId}", realm, subjectId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken(realm))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(user)
                 .retrieve()
@@ -342,33 +343,39 @@ public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
         return new HashMap<>();
     }
 
-    private synchronized String adminToken() {
-        CachedAdminToken current = this.cachedAdminToken;
+    private synchronized String serviceToken(String realm) {
+        CachedAdminToken current = this.cachedServiceTokens.get(realm);
         if (current != null && Instant.now().isBefore(current.expiresAt())) {
             return current.token();
         }
+        boolean isStaff = realm.equals(config.staffRealm());
+        String clientId = isStaff ? config.staffClientId() : config.customerClientId();
+        String clientSecret = isStaff ? config.staffClientSecret() : config.customerClientSecret();
+
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("grant_type", "password");
-        form.add("client_id", config.adminClientId());
-        form.add("username", config.adminUsername());
-        form.add("password", config.adminPassword());
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        if (clientSecret != null && !clientSecret.isBlank()) {
+            form.add("client_secret", clientSecret);
+        }
 
         try {
             Map<String, Object> body = restClient.post()
-                    .uri("/realms/{realm}/protocol/openid-connect/token", config.adminRealm())
+                    .uri("/realms/{realm}/protocol/openid-connect/token", realm)
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)
                     .retrieve()
                     .body(MAP_TYPE);
             if (body == null || !body.containsKey("access_token")) {
-                throw new IdentityException(ErrorCode.DEPENDENCY_UNAVAILABLE, "Keycloak admin login failed");
+                throw new IdentityException(ErrorCode.DEPENDENCY_UNAVAILABLE, "Keycloak service account login failed");
             }
             String token = String.valueOf(body.get("access_token"));
             int expiresIn = body.get("expires_in") instanceof Number n ? n.intValue() : 60;
-            this.cachedAdminToken = new CachedAdminToken(token, Instant.now().plusSeconds(Math.max(10, expiresIn - 15)));
+            this.cachedServiceTokens.put(
+                    realm, new CachedAdminToken(token, Instant.now().plusSeconds(Math.max(10, expiresIn - 15))));
             return token;
         } catch (ResourceAccessException | HttpClientErrorException ex) {
-            log.warn("Keycloak admin token acquisition failed");
+            log.warn("Keycloak service account token acquisition failed realm={}", realm);
             throw new IdentityException(ErrorCode.DEPENDENCY_UNAVAILABLE, "Identity provider unavailable");
         }
     }

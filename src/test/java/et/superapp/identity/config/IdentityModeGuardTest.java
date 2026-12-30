@@ -22,7 +22,6 @@ class IdentityModeGuardTest {
                         "superapp-customers", "superapp-staff",
                         "identity-service", "secret",
                         "identity-service-staff", "secret",
-                        "master", "admin-cli", "", "",
                         1000, 1000),
                 new IdentityProperties.Jwt(
                         "https://id.local/customers", "https://id.local/staff", "superapp-api", "", ""),

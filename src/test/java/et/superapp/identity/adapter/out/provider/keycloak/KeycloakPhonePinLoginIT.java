@@ -67,7 +67,6 @@ class KeycloakPhonePinLoginIT {
                         "superapp-customers", "superapp-staff",
                         "identity-service", "change-me-in-openbao",
                         "identity-service-staff", "change-me-in-openbao",
-                        "master", "admin-cli", "admin", "test-admin-password-123",
                         3000, 5000),
                 new IdentityProperties.Jwt(
                         baseUrl + "/realms/superapp-customers",
@@ -119,25 +118,36 @@ class KeycloakPhonePinLoginIT {
                 .isInstanceOf(IdentityException.class)
                 .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
 
+        // Least-privilege service account CANNOT access the master realm
+        String customerSaToken = fetchServiceAccountToken(
+                baseUrl, "superapp-customers", "identity-service", "change-me-in-openbao");
+        assertThatThrownBy(() -> RestClient.create(baseUrl).get()
+                .uri("/admin/realms/master/users")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerSaToken)
+                .retrieve()
+                .toBodilessEntity())
+                .isInstanceOf(org.springframework.web.client.HttpClientErrorException.Forbidden.class);
+
         // Staff user gets CONFIGURE_TOTP & UPDATE_PASSWORD required actions, and <12 char password is rejected
         String staffSubject = adapter.createStaffUser(
                 UUID.randomUUID(), "reviewer@example.com",
                 List.of("REVIEWER"), List.of("REVIEW:CLAIM", "REVIEW:DECIDE"));
         assertThat(staffSubject).isNotBlank();
-        String adminToken = fetchAdminToken(baseUrl);
-        RestClient adminClient = RestClient.create(baseUrl);
+        String staffSaToken = fetchServiceAccountToken(
+                baseUrl, "superapp-staff", "identity-service-staff", "change-me-in-openbao");
+        RestClient staffClient = RestClient.create(baseUrl);
         @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> staffRep = adminClient.get()
+        java.util.Map<String, Object> staffRep = staffClient.get()
                 .uri("/admin/realms/superapp-staff/users/{id}", staffSubject)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffSaToken)
                 .retrieve()
                 .body(java.util.Map.class);
         @SuppressWarnings("unchecked")
         List<String> requiredActions = (List<String>) staffRep.get("requiredActions");
         assertThat(requiredActions).containsExactlyInAnyOrder("CONFIGURE_TOTP", "UPDATE_PASSWORD");
-        assertThatThrownBy(() -> adminClient.put()
+        assertThatThrownBy(() -> staffClient.put()
                 .uri("/admin/realms/superapp-staff/users/{id}/reset-password", staffSubject)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffSaToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(java.util.Map.of("type", "password", "value", "123456", "temporary", false))
                 .retrieve()
@@ -155,16 +165,15 @@ class KeycloakPhonePinLoginIT {
                 .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
     }
 
-    private String fetchAdminToken(String baseUrl) {
+    private String fetchServiceAccountToken(String baseUrl, String realm, String clientId, String secret) {
         RestClient client = RestClient.create(baseUrl);
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("grant_type", "password");
-        form.add("client_id", "admin-cli");
-        form.add("username", "admin");
-        form.add("password", "test-admin-password-123");
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", secret);
         @SuppressWarnings("unchecked")
         var tokenResp = client.post()
-                .uri("/realms/master/protocol/openid-connect/token")
+                .uri("/realms/{realm}/protocol/openid-connect/token", realm)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(form)
                 .retrieve()

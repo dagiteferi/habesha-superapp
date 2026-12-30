@@ -71,10 +71,6 @@ identity:
     customer-client-secret: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:}
     staff-client-id: ${KEYCLOAK_STAFF_CLIENT_ID:identity-service-staff}
     staff-client-secret: ${KEYCLOAK_STAFF_CLIENT_SECRET:}
-    admin-realm: ${KEYCLOAK_ADMIN_REALM:master}
-    admin-client-id: ${KEYCLOAK_ADMIN_CLIENT_ID:admin-cli}
-    admin-username: ${KEYCLOAK_ADMIN_USERNAME:}
-    admin-password: ${KEYCLOAK_ADMIN_PASSWORD:}
     connect-timeout-ms: ${KEYCLOAK_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${KEYCLOAK_READ_TIMEOUT_MS:4000}
   jwt:

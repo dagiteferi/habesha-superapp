@@ -114,5 +114,20 @@
         }
       ]
     }
+  ],
+  "users": [
+    {
+      "username": "service-account-identity-service-staff",
+      "enabled": true,
+      "serviceAccountClientId": "identity-service-staff",
+      "clientRoles": {
+        "realm-management": [
+          "view-realm",
+          "view-users",
+          "query-users",
+          "manage-users"
+        ]
+      }
+    }
   ]
 }

@@ -26,6 +26,10 @@ class KeycloakRealmConfigTest {
         assertThat(realm.path("revokeRefreshToken").asBoolean()).isTrue();
         assertThat(realm.path("refreshTokenMaxReuse").asInt()).isZero();
         assertThat(realm.path("passwordPolicy").asString()).contains("length(6)").contains("argon2");
+        assertThat(realm.path("users").get(0).path("serviceAccountClientId").asString())
+                .isEqualTo("identity-service");
+        String customerRoles = realm.path("users").get(0).path("clientRoles").path("realm-management").toString();
+        assertThat(customerRoles).contains("manage-users").doesNotContain("realm-admin");
     }
 
     @Test
@@ -38,5 +42,9 @@ class KeycloakRealmConfigTest {
         assertThat(realm.path("passwordPolicy").asString()).contains("length(12)").contains("argon2");
         assertThat(realm.path("otpPolicyType").asString()).isEqualTo("totp");
         assertThat(realm.path("clients").get(0).path("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(realm.path("users").get(0).path("serviceAccountClientId").asString())
+                .isEqualTo("identity-service-staff");
+        String staffRoles = realm.path("users").get(0).path("clientRoles").path("realm-management").toString();
+        assertThat(staffRoles).contains("manage-users").doesNotContain("realm-admin");
     }
 }

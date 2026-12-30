@@ -37,10 +37,6 @@ public record IdentityProperties(
             String customerClientSecret,
             String staffClientId,
             String staffClientSecret,
-            String adminRealm,
-            String adminClientId,
-            String adminUsername,
-            String adminPassword,
             int connectTimeoutMs,
             int readTimeoutMs) {}
 
