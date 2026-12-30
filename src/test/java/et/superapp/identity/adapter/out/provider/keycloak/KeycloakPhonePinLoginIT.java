@@ -71,7 +71,7 @@ class KeycloakPhonePinLoginIT {
                 new IdentityProperties.Jwt(
                         baseUrl + "/realms/superapp-customers",
                         baseUrl + "/realms/superapp-staff",
-                        "superapp-api", "", ""),
+                        "superapp-api", "", "", ""),
                 new IdentityProperties.Crypto("", "", ""),
                 new IdentityProperties.Outbox(false, 1000, 50));
 

@@ -4,7 +4,9 @@ import et.superapp.identity.adapter.in.web.ApiErrorResponse;
 import et.superapp.identity.adapter.in.web.RequestIdFilter;
 import et.superapp.identity.adapter.in.web.TokenAuthenticationFilter;
 import et.superapp.identity.domain.exception.ErrorCode;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +17,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,9 +28,26 @@ public class SecurityConfig {
 
     @Bean
     @Qualifier("keycloakJwtDecoder")
-    @ConditionalOnExpression("'${identity.jwt.jwks-url:}'.length() > 0")
+    @ConditionalOnExpression("'${identity.jwt.jwks-url:}'.length() > 0 || '${identity.jwt.staff-jwks-url:}'.length() > 0")
     JwtDecoder keycloakJwtDecoder(IdentityProperties properties) {
-        return NimbusJwtDecoder.withJwkSetUri(properties.jwt().jwksUrl()).build();
+        Map<String, String> issuers = new LinkedHashMap<>();
+        if (properties.jwt().jwksUrl() != null && !properties.jwt().jwksUrl().isBlank()) {
+            issuers.put(properties.jwt().issuer(), properties.jwt().jwksUrl());
+        }
+        String staffJwks = properties.jwt().staffJwksUrl();
+        if (staffJwks != null && !staffJwks.isBlank()) {
+            issuers.put(properties.jwt().staffIssuer(), staffJwks);
+        } else if (properties.keycloak() != null
+                && properties.keycloak().enabled()
+                && properties.keycloak().baseUrl() != null
+                && !properties.keycloak().baseUrl().isBlank()) {
+            issuers.put(
+                    properties.jwt().staffIssuer(),
+                    properties.keycloak().baseUrl()
+                            + "/realms/" + properties.keycloak().staffRealm()
+                            + "/protocol/openid-connect/certs");
+        }
+        return new MultiIssuerJwtDecoder(issuers);
     }
 
     @Bean

@@ -92,6 +92,8 @@ class KeycloakSecurityFlowsIT {
         registry.add("identity.jwt.audience", () -> "superapp-api");
         registry.add("identity.jwt.jwks-url",
                 () -> baseUrl + "/realms/superapp-customers/protocol/openid-connect/certs");
+        registry.add("identity.jwt.staff-jwks-url",
+                () -> baseUrl + "/realms/superapp-staff/protocol/openid-connect/certs");
     }
 
     @Autowired
@@ -169,6 +171,179 @@ class KeycloakSecurityFlowsIT {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userIds[0].userId").value(userId));
+    }
+
+    @Test
+    void realKeycloakStaffRealmTokenIsAcceptedAndCustomerTokenIsForbiddenOnStaffEndpoints() throws Exception {
+        String staffToken = createStaffAdminAndFetchRealKeycloakToken();
+        SignedJWT parsedStaff = SignedJWT.parse(staffToken);
+        assertThat(parsedStaff.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
+        assertThat(parsedStaff.getJWTClaimsSet().getIssuer())
+                .isEqualTo(keycloakBaseUrl() + "/realms/superapp-staff");
+        assertThat(parsedStaff.getJWTClaimsSet().getStringListClaim("permissions"))
+                .contains("USER:CREATE", "USER:ASSIGN");
+        String staffSub = parsedStaff.getJWTClaimsSet().getSubject();
+
+        // Staff RS256 token can create another staff user
+        MvcResult created = mockMvc.perform(post("/v1/staff/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"analyst@example.com\",\"roles\":[\"FRAUD_ANALYST\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String newStaffId = mapper.readTree(created.getResponse().getContentAsString()).path("userId").asString();
+
+        // Staff can update another staff user's roles
+        mockMvc.perform(put("/v1/staff/users/" + newStaffId + "/roles")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"SUPPORT\",\"AUDITOR\"]}"))
+                .andExpect(status().isNoContent());
+
+        // Staff cannot change own roles -> 403 SELF_APPROVAL
+        mockMvc.perform(put("/v1/staff/users/" + staffSub + "/roles")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"AUDITOR\"]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("SELF_APPROVAL"));
+
+        // Customer RS256 token is forbidden on staff endpoints
+        JsonNode cust = registerCustomer("+251977000222", "482913", "kc-dev-2");
+        mockMvc.perform(post("/v1/staff/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cust.path("accessToken").asString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"blocked@example.com\",\"roles\":[\"SUPPORT\"]}"))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * Test-only helper: adds a temporary direct-grant client in superapp-staff ONLY inside the
+     * throwaway Testcontainers instance so realm-superapp-staff.json stays locked down.
+     */
+    private String createStaffAdminAndFetchRealKeycloakToken() {
+        RestClient client = RestClient.create(keycloakBaseUrl());
+        String adminToken = fetchPasswordToken(
+                "master", "admin-cli", null, "admin", "test-admin-password-123");
+
+        String testClientSecret = "test-staff-client-secret";
+        Map<String, Object> testClient = Map.of(
+                "clientId", "staff-it-direct-client",
+                "enabled", true,
+                "protocol", "openid-connect",
+                "publicClient", false,
+                "secret", testClientSecret,
+                "directAccessGrantsEnabled", true,
+                "standardFlowEnabled", false,
+                "fullScopeAllowed", true,
+                "protocolMappers", java.util.List.of(
+                        Map.of(
+                                "name", "aud",
+                                "protocol", "openid-connect",
+                                "protocolMapper", "oidc-audience-mapper",
+                                "config", Map.of(
+                                        "included.custom.audience", "superapp-api",
+                                        "id.token.claim", "false",
+                                        "access.token.claim", "true")),
+                        Map.of(
+                                "name", "kind",
+                                "protocol", "openid-connect",
+                                "protocolMapper", "oidc-usermodel-attribute-mapper",
+                                "config", Map.of(
+                                        "user.attribute", "kind",
+                                        "claim.name", "kind",
+                                        "jsonType.label", "String",
+                                        "id.token.claim", "false",
+                                        "access.token.claim", "true")),
+                        Map.of(
+                                "name", "roles",
+                                "protocol", "openid-connect",
+                                "protocolMapper", "oidc-usermodel-realm-role-mapper",
+                                "config", Map.of(
+                                        "multivalued", "true",
+                                        "claim.name", "roles",
+                                        "jsonType.label", "String",
+                                        "id.token.claim", "false",
+                                        "access.token.claim", "true")),
+                        Map.of(
+                                "name", "permissions",
+                                "protocol", "openid-connect",
+                                "protocolMapper", "oidc-usermodel-attribute-mapper",
+                                "config", Map.of(
+                                        "user.attribute", "permissions",
+                                        "claim.name", "permissions",
+                                        "jsonType.label", "String",
+                                        "multivalued", "true",
+                                        "id.token.claim", "false",
+                                        "access.token.claim", "true"))));
+        client.post()
+                .uri("/admin/realms/superapp-staff/clients")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(testClient)
+                .retrieve()
+                .toBodilessEntity();
+
+        Map<String, Object> staffUser = Map.of(
+                "username", "staff-admin-it",
+                "email", "staff-admin-it@example.com",
+                "enabled", true,
+                "emailVerified", true,
+                "attributes", Map.of(
+                        "kind", java.util.List.of("staff"),
+                        "permissions", java.util.List.of("USER:CREATE", "USER:ASSIGN", "USER:VIEW")),
+                "credentials", java.util.List.of(Map.of(
+                        "type", "password",
+                        "value", "StrongStaffPass!2026",
+                        "temporary", false)));
+        var resp = client.post()
+                .uri("/admin/realms/superapp-staff/users")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(staffUser)
+                .retrieve()
+                .toBodilessEntity();
+        String path = resp.getHeaders().getLocation().getPath();
+        String userId = path.substring(path.lastIndexOf('/') + 1);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> roleRep = client.get()
+                .uri("/admin/realms/superapp-staff/roles/USER_ADMIN")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .retrieve()
+                .body(Map.class);
+        client.post()
+                .uri("/admin/realms/superapp-staff/users/{id}/role-mappings/realm", userId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(java.util.List.of(roleRep))
+                .retrieve()
+                .toBodilessEntity();
+
+        return fetchPasswordToken(
+                "superapp-staff", "staff-it-direct-client", testClientSecret,
+                "staff-admin-it", "StrongStaffPass!2026");
+    }
+
+    private static String fetchPasswordToken(
+            String realm, String clientId, String clientSecret, String username, String password) {
+        RestClient client = RestClient.create(keycloakBaseUrl());
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", clientId);
+        if (clientSecret != null && !clientSecret.isBlank()) {
+            form.add("client_secret", clientSecret);
+        }
+        form.add("username", username);
+        form.add("password", password);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = client.post()
+                .uri("/realms/{realm}/protocol/openid-connect/token", realm)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(Map.class);
+        return String.valueOf(body.get("access_token"));
     }
 
     private JsonNode registerCustomer(String phone, String pin, String deviceKey) throws Exception {

@@ -78,6 +78,7 @@ identity:
     staff-issuer: ${JWT_STAFF_ISSUER:https://identity.superapp.local/realms/superapp-staff}
     audience: ${JWT_AUDIENCE:superapp-api}
     jwks-url: ${JWKS_URL:}
+    staff-jwks-url: ${STAFF_JWKS_URL:}
     local-signing-secret: ${JWT_LOCAL_SIGNING_SECRET:}
   crypto:
     encryption-key-base64: ${IDENTITY_ENCRYPTION_KEY:}

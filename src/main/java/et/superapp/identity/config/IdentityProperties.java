@@ -45,6 +45,7 @@ public record IdentityProperties(
             String staffIssuer,
             String audience,
             String jwksUrl,
+            String staffJwksUrl,
             String localSigningSecret) {}
 
     public record Crypto(

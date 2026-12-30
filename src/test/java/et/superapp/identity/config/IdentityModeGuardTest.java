@@ -24,7 +24,7 @@ class IdentityModeGuardTest {
                         "identity-service-staff", "secret",
                         1000, 1000),
                 new IdentityProperties.Jwt(
-                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "", ""),
+                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "", "", ""),
                 new IdentityProperties.Crypto("", "", ""),
                 new IdentityProperties.Outbox(false, 1000, 50));
     }
@@ -77,7 +77,7 @@ class IdentityModeGuardTest {
                 new IdentityProperties.Sms("fake", "http://localhost:8099", 1000, 1000),
                 null,
                 new IdentityProperties.Jwt(
-                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "",
+                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "", "",
                         java.util.Base64.getEncoder().encodeToString(new byte[32])),
                 new IdentityProperties.Crypto("", "", ""),
                 new IdentityProperties.Outbox(false, 1000, 50));
