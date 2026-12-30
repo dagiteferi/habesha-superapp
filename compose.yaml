@@ -14,9 +14,9 @@ services:
       KEYCLOAK_CUSTOMER_REALM: ${KEYCLOAK_CUSTOMER_REALM:-superapp-customers}
       KEYCLOAK_STAFF_REALM: ${KEYCLOAK_STAFF_REALM:-superapp-staff}
       KEYCLOAK_CUSTOMER_CLIENT_ID: ${KEYCLOAK_CUSTOMER_CLIENT_ID:-identity-service}
-      KEYCLOAK_CUSTOMER_CLIENT_SECRET: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:-change-me-in-openbao}
+      KEYCLOAK_CUSTOMER_CLIENT_SECRET: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:?Set KEYCLOAK_CUSTOMER_CLIENT_SECRET in .env}
       KEYCLOAK_STAFF_CLIENT_ID: ${KEYCLOAK_STAFF_CLIENT_ID:-identity-service-staff}
-      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:-change-me-in-openbao}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:?Set KEYCLOAK_STAFF_CLIENT_SECRET in .env}
       JWT_ISSUER: ${JWT_ISSUER:-http://identity-keycloak:8080/realms/superapp-customers}
       JWT_STAFF_ISSUER: ${JWT_STAFF_ISSUER:-http://identity-keycloak:8080/realms/superapp-staff}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-superapp-api}
@@ -53,15 +53,19 @@ services:
 
   identity-keycloak:
     image: quay.io/keycloak/keycloak:26.4
-    command: ["start-dev", "--import-realm"]
+    entrypoint: ["/opt/keycloak/start-keycloak.sh"]
     ports: ["8180:8080"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
       KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_CUSTOMER_CLIENT_SECRET: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:?Set KEYCLOAK_CUSTOMER_CLIENT_SECRET in .env}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:?Set KEYCLOAK_STAFF_CLIENT_SECRET in .env}
+      KEYCLOAK_INTERNAL_CLIENT_SECRET: ${KEYCLOAK_INTERNAL_CLIENT_SECRET:?Set KEYCLOAK_INTERNAL_CLIENT_SECRET in .env}
     volumes:
-      - ./keycloak/realm-superapp-customers.json:/opt/keycloak/data/import/realm-superapp-customers.json:ro
-      - ./keycloak/realm-superapp-staff.json:/opt/keycloak/data/import/realm-superapp-staff.json:ro
+      - ./keycloak/start-keycloak.sh:/opt/keycloak/start-keycloak.sh:ro
+      - ./keycloak/realm-superapp-customers.json:/opt/keycloak/realm-templates/realm-superapp-customers.json:ro
+      - ./keycloak/realm-superapp-staff.json:/opt/keycloak/realm-templates/realm-superapp-staff.json:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/superapp-customers HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
       interval: 10s

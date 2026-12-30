@@ -31,12 +31,17 @@ class KeycloakRealmConfigTest {
         String customerRoles = realm.path("users").get(0).path("clientRoles").path("realm-management").toString();
         assertThat(customerRoles).contains("manage-users").doesNotContain("realm-admin");
         assertThat(realm.path("roles").path("realm").toString()).contains("\"service\"");
+        assertThat(realm.path("clients").get(0).path("secret").asString())
+                .isEqualTo("${env.KEYCLOAK_CUSTOMER_CLIENT_SECRET}");
         assertThat(realm.path("clients").get(1).path("clientId").asString()).isEqualTo("internal-service-client");
+        assertThat(realm.path("clients").get(1).path("secret").asString())
+                .isEqualTo("${env.KEYCLOAK_INTERNAL_CLIENT_SECRET}");
         assertThat(realm.path("clients").get(1).path("serviceAccountsEnabled").asBoolean()).isTrue();
         assertThat(realm.path("clients").get(1).path("directAccessGrantsEnabled").asBoolean()).isFalse();
         assertThat(realm.path("users").get(1).path("serviceAccountClientId").asString())
                 .isEqualTo("internal-service-client");
         assertThat(realm.path("users").get(1).path("realmRoles").toString()).contains("\"service\"");
+        assertThat(realm.toString()).doesNotContain("change-me");
     }
 
     @Test
@@ -49,9 +54,12 @@ class KeycloakRealmConfigTest {
         assertThat(realm.path("passwordPolicy").asString()).contains("length(12)").contains("argon2");
         assertThat(realm.path("otpPolicyType").asString()).isEqualTo("totp");
         assertThat(realm.path("clients").get(0).path("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(realm.path("clients").get(0).path("secret").asString())
+                .isEqualTo("${env.KEYCLOAK_STAFF_CLIENT_SECRET}");
         assertThat(realm.path("users").get(0).path("serviceAccountClientId").asString())
                 .isEqualTo("identity-service-staff");
         String staffRoles = realm.path("users").get(0).path("clientRoles").path("realm-management").toString();
         assertThat(staffRoles).contains("manage-users").doesNotContain("realm-admin");
+        assertThat(realm.toString()).doesNotContain("change-me");
     }
 }

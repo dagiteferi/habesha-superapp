@@ -41,13 +41,19 @@ class KeycloakPhonePinLoginIT {
     static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
             .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "test-admin-password-123")
+            .withEnv("KEYCLOAK_CUSTOMER_CLIENT_SECRET", "test-customer-client-secret")
+            .withEnv("KEYCLOAK_STAFF_CLIENT_SECRET", "test-staff-client-secret")
+            .withEnv("KEYCLOAK_INTERNAL_CLIENT_SECRET", "test-internal-client-secret")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of("keycloak/start-keycloak.sh").toAbsolutePath(), 0755),
+                    "/opt/keycloak/start-keycloak.sh")
             .withCopyFileToContainer(
                     MountableFile.forHostPath(Path.of("keycloak/realm-superapp-customers.json").toAbsolutePath()),
-                    "/opt/keycloak/data/import/realm-superapp-customers.json")
+                    "/opt/keycloak/realm-templates/realm-superapp-customers.json")
             .withCopyFileToContainer(
                     MountableFile.forHostPath(Path.of("keycloak/realm-superapp-staff.json").toAbsolutePath()),
-                    "/opt/keycloak/data/import/realm-superapp-staff.json")
-            .withCommand("start-dev", "--import-realm")
+                    "/opt/keycloak/realm-templates/realm-superapp-staff.json")
+            .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("/opt/keycloak/start-keycloak.sh"))
             .withExposedPorts(8080)
             .waitingFor(Wait.forHttp("/realms/superapp-customers").forStatusCode(200)
                     .withStartupTimeout(Duration.ofSeconds(180)));
@@ -65,8 +71,8 @@ class KeycloakPhonePinLoginIT {
                 new IdentityProperties.Keycloak(
                         true, baseUrl,
                         "superapp-customers", "superapp-staff",
-                        "identity-service", "change-me-in-openbao",
-                        "identity-service-staff", "change-me-in-openbao",
+                        "identity-service", "test-customer-client-secret",
+                        "identity-service-staff", "test-staff-client-secret",
                         3000, 5000),
                 new IdentityProperties.Jwt(
                         baseUrl + "/realms/superapp-customers",
@@ -120,7 +126,7 @@ class KeycloakPhonePinLoginIT {
 
         // Least-privilege service account CANNOT access the master realm
         String customerSaToken = fetchServiceAccountToken(
-                baseUrl, "superapp-customers", "identity-service", "change-me-in-openbao");
+                baseUrl, "superapp-customers", "identity-service", "test-customer-client-secret");
         assertThatThrownBy(() -> RestClient.create(baseUrl).get()
                 .uri("/admin/realms/master/users")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerSaToken)
@@ -134,7 +140,7 @@ class KeycloakPhonePinLoginIT {
                 List.of("REVIEWER"), List.of("REVIEW:CLAIM", "REVIEW:DECIDE"));
         assertThat(staffSubject).isNotBlank();
         String staffSaToken = fetchServiceAccountToken(
-                baseUrl, "superapp-staff", "identity-service-staff", "change-me-in-openbao");
+                baseUrl, "superapp-staff", "identity-service-staff", "test-staff-client-secret");
         RestClient staffClient = RestClient.create(baseUrl);
         @SuppressWarnings("unchecked")
         java.util.Map<String, Object> staffRep = staffClient.get()

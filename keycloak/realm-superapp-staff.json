@@ -54,7 +54,7 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "change-me-in-openbao",
+      "secret": "${env.KEYCLOAK_STAFF_CLIENT_SECRET}",
       "directAccessGrantsEnabled": false,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,

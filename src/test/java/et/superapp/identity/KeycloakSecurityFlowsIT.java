@@ -70,13 +70,19 @@ class KeycloakSecurityFlowsIT {
     static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
             .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "test-admin-password-123")
+            .withEnv("KEYCLOAK_CUSTOMER_CLIENT_SECRET", "test-customer-client-secret")
+            .withEnv("KEYCLOAK_STAFF_CLIENT_SECRET", "test-staff-client-secret")
+            .withEnv("KEYCLOAK_INTERNAL_CLIENT_SECRET", "test-internal-client-secret")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of("keycloak/start-keycloak.sh").toAbsolutePath(), 0755),
+                    "/opt/keycloak/start-keycloak.sh")
             .withCopyFileToContainer(
                     MountableFile.forHostPath(Path.of("keycloak/realm-superapp-customers.json").toAbsolutePath()),
-                    "/opt/keycloak/data/import/realm-superapp-customers.json")
+                    "/opt/keycloak/realm-templates/realm-superapp-customers.json")
             .withCopyFileToContainer(
                     MountableFile.forHostPath(Path.of("keycloak/realm-superapp-staff.json").toAbsolutePath()),
-                    "/opt/keycloak/data/import/realm-superapp-staff.json")
-            .withCommand("start-dev", "--import-realm")
+                    "/opt/keycloak/realm-templates/realm-superapp-staff.json")
+            .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("/opt/keycloak/start-keycloak.sh"))
             .withExposedPorts(8080)
             .waitingFor(Wait.forHttp("/realms/superapp-customers").forStatusCode(200)
                     .withStartupTimeout(Duration.ofSeconds(180)));
@@ -88,9 +94,9 @@ class KeycloakSecurityFlowsIT {
         registry.add("identity.keycloak.customer-realm", () -> "superapp-customers");
         registry.add("identity.keycloak.staff-realm", () -> "superapp-staff");
         registry.add("identity.keycloak.customer-client-id", () -> "identity-service");
-        registry.add("identity.keycloak.customer-client-secret", () -> "change-me-in-openbao");
+        registry.add("identity.keycloak.customer-client-secret", () -> "test-customer-client-secret");
         registry.add("identity.keycloak.staff-client-id", () -> "identity-service-staff");
-        registry.add("identity.keycloak.staff-client-secret", () -> "change-me-in-openbao");
+        registry.add("identity.keycloak.staff-client-secret", () -> "test-staff-client-secret");
         registry.add("identity.jwt.issuer", () -> baseUrl + "/realms/superapp-customers");
         registry.add("identity.jwt.staff-issuer", () -> baseUrl + "/realms/superapp-staff");
         registry.add("identity.jwt.audience", () -> "superapp-api");
@@ -145,7 +151,7 @@ class KeycloakSecurityFlowsIT {
 
         // Obtain a real RS256 client_credentials token from Keycloak internal-service-client
         String serviceToken = fetchClientCredentialsToken(
-                "superapp-customers", "internal-service-client", "change-me-in-openbao");
+                "superapp-customers", "internal-service-client", "test-internal-client-secret");
         SignedJWT parsedService = SignedJWT.parse(serviceToken);
         assertThat(parsedService.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
         assertThat(parsedService.getJWTClaimsSet().getStringListClaim("roles")).contains("service");
@@ -231,7 +237,7 @@ class KeycloakSecurityFlowsIT {
         UUID userId = UUID.fromString(cust.path("userId").asString());
         String customerToken = cust.path("accessToken").asString();
         String serviceToken = fetchClientCredentialsToken(
-                "superapp-customers", "internal-service-client", "change-me-in-openbao");
+                "superapp-customers", "internal-service-client", "test-internal-client-secret");
 
         // 1. USSD PIN verify called with a REAL Keycloak service token returns an Identity-signed USSD JWT
         MvcResult ussdRes = mockMvc.perform(post("/v1/users/pin/verify")
