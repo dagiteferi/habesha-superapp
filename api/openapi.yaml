@@ -6,7 +6,7 @@ info:
     Identity service managing logins, PINs, one-time codes, devices, sessions,
     step-up authentication, staff users/roles, and internal user lookup APIs.
     Built on Keycloak (separate customer and staff realms) plus this service.
-    Customer 6-digit PIN requires signed CISO exception (D3) before launch.
+    Customer 6-digit PIN requires signed Security exception (D3) before launch.
 servers:
   - url: http://localhost:8081
     description: Local development

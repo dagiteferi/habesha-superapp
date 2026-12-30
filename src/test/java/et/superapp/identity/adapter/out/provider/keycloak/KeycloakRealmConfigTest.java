@@ -30,6 +30,13 @@ class KeycloakRealmConfigTest {
                 .isEqualTo("identity-service");
         String customerRoles = realm.path("users").get(0).path("clientRoles").path("realm-management").toString();
         assertThat(customerRoles).contains("manage-users").doesNotContain("realm-admin");
+        assertThat(realm.path("roles").path("realm").toString()).contains("\"service\"");
+        assertThat(realm.path("clients").get(1).path("clientId").asString()).isEqualTo("internal-service-client");
+        assertThat(realm.path("clients").get(1).path("serviceAccountsEnabled").asBoolean()).isTrue();
+        assertThat(realm.path("clients").get(1).path("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(realm.path("users").get(1).path("serviceAccountClientId").asString())
+                .isEqualTo("internal-service-client");
+        assertThat(realm.path("users").get(1).path("realmRoles").toString()).contains("\"service\"");
     }
 
     @Test

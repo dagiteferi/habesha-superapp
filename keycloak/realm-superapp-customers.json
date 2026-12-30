@@ -25,7 +25,7 @@
   "refreshTokenMaxReuse": 0,
   "passwordPolicy": "length(6) and digits(6) and hashAlgorithm(argon2)",
   "attributes": {
-    "cisoExceptionRef": "D3-customer-6-digit-pin-pending-signoff"
+    "SecurityExceptionRef": "D3-customer-6-digit-pin-pending-signoff"
   },
   "components": {
     "org.keycloak.userprofile.UserProfileProvider": [
@@ -44,7 +44,8 @@
     "realm": [
       { "name": "customer", "description": "Retail customer" },
       { "name": "agent", "description": "Agent operator" },
-      { "name": "merchant", "description": "Merchant operator" }
+      { "name": "merchant", "description": "Merchant operator" },
+      { "name": "service", "description": "Internal service-to-service caller" }
     ]
   },
   "clients": [
@@ -133,6 +134,63 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "internal-service-client",
+      "name": "Internal Service-to-Service Caller",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "change-me-in-openbao",
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "attributes": {
+        "access.token.lifespan": "300",
+        "use.refresh.tokens": "false",
+        "client_credentials.use_refresh_token": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-superapp-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "superapp-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "user-kind",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "kind",
+            "claim.name": "kind",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "realm-roles-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -148,6 +206,15 @@
           "manage-users"
         ]
       }
+    },
+    {
+      "username": "service-account-internal-service-client",
+      "enabled": true,
+      "serviceAccountClientId": "internal-service-client",
+      "attributes": {
+        "kind": ["service"]
+      },
+      "realmRoles": ["service"]
     }
   ]
 }

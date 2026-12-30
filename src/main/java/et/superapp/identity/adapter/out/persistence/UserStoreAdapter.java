@@ -62,6 +62,11 @@ public class UserStoreAdapter implements UserStorePort {
     }
 
     @Override
+    public Optional<UserAccount> findUserByKeycloakSubject(String keycloakSubject) {
+        return users.findByKeycloakSubject(keycloakSubject).map(this::toDomain);
+    }
+
+    @Override
     public Optional<UserAccount> findUserByPhoneHash(String phoneHash) {
         return users.findByPhoneHash(phoneHash).map(this::toDomain);
     }

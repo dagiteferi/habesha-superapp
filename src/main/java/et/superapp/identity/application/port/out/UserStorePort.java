@@ -10,6 +10,7 @@ public interface UserStorePort {
     void saveUser(UserAccount user);
     Optional<UserAccount> findUserById(UUID userId);
     Optional<UserAccount> findUserByIdForUpdate(UUID userId);
+    Optional<UserAccount> findUserByKeycloakSubject(String keycloakSubject);
     Optional<UserAccount> findUserByPhoneHash(String phoneHash);
     Optional<UserAccount> findUserByPhoneHashForUpdate(String phoneHash);
     Optional<UserAccount> findUserByEmailHash(String emailHash);

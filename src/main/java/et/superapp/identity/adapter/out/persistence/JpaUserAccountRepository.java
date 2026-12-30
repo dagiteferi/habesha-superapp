@@ -21,5 +21,7 @@ interface JpaUserAccountRepository extends JpaRepository<UserAccountEntity, UUID
 
     Optional<UserAccountEntity> findByEmailHash(String emailHash);
 
+    Optional<UserAccountEntity> findByKeycloakSubject(String keycloakSubject);
+
     List<UserAccountEntity> findByPartyRef(UUID partyRef);
 }

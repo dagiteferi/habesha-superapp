@@ -7,7 +7,7 @@ staff users/roles, and internal user lookup APIs for the Habesha Superapp.
 > `svc/identity-service/main` is production and changes only by pull request.
 
 > **Security note (Decision D3):** Staff accounts enforce 12+ character passwords and mandatory
-> TOTP MFA (`CONFIGURE_TOTP`). Customer 6-digit PINs require a signed CISO exception before launch.
+> TOTP MFA (`CONFIGURE_TOTP`). Customer 6-digit PINs require a signed Security exception before launch.
 
 ## Architecture
 
@@ -115,6 +115,6 @@ docker compose up --build
 - **Recovery initiation endpoint** — `recovery_request` table is migrated and enforced by
   `POST /v1/auth/pin/reset`; the customer recovery initiation workflow belongs to T15.
 - **Production hardening** — mTLS termination, OpenBao secret injection, JSON log masking appender,
-  and CISO sign-off for Decision D3 (6-digit customer PIN).
+  and Security sign-off for Decision D3 (6-digit customer PIN).
 - **Asymmetric signing for step-up / USSD tokens** — currently HS256; switching to RS256/EdDSA
   with a JWKS endpoint lets Wallet/USSD verify without sharing a symmetric secret.

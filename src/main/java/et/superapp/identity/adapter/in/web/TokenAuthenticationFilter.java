@@ -2,9 +2,11 @@ package et.superapp.identity.adapter.in.web;
 
 import et.superapp.identity.application.port.out.SessionStorePort;
 import et.superapp.identity.application.port.out.TokenIssuerPort;
+import et.superapp.identity.application.port.out.UserStorePort;
 import et.superapp.identity.config.IdentityProperties;
 import et.superapp.identity.domain.exception.ErrorCode;
 import et.superapp.identity.domain.exception.IdentityException;
+import et.superapp.identity.domain.model.UserAccount;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +38,7 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
     private final TokenIssuerPort tokenIssuer;
     private final SessionStorePort sessionStore;
+    private final UserStorePort userStore;
     private final IdentityProperties properties;
     private final JwtDecoder jwksDecoder;
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -43,11 +46,13 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     public TokenAuthenticationFilter(
             TokenIssuerPort tokenIssuer,
             SessionStorePort sessionStore,
+            UserStorePort userStore,
             IdentityProperties properties,
             @Qualifier("keycloakJwtDecoder") @org.springframework.beans.factory.annotation.Autowired(required = false)
             JwtDecoder jwksDecoder) {
         this.tokenIssuer = tokenIssuer;
         this.sessionStore = sessionStore;
+        this.userStore = userStore;
         this.properties = properties;
         this.jwksDecoder = jwksDecoder;
     }
@@ -105,16 +110,17 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
             if ("step_up".equals(typ)) {
                 throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
             }
-            UUID userId = parseUuid(jwt.getSubject());
+            String subject = jwt.getSubject();
+            List<String> roles = jwt.getClaimAsStringList("roles");
+            List<String> permissions = jwt.getClaimAsStringList("permissions");
+            String kind = jwt.getClaimAsString("kind");
+            boolean isService = "service".equals(kind) || (roles != null && roles.contains("service"));
+            UUID userId = resolveUserId(subject, isService);
             UUID sid = parseUuid(jwt.getClaimAsString("sid"));
             UUID partyId = parseUuid(jwt.getClaimAsString("partyId"));
             if (sessionStore.isTokenRevoked(userId, sid, jwt.getIssuedAt())) {
                 throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
             }
-            List<String> roles = jwt.getClaimAsStringList("roles");
-            List<String> permissions = jwt.getClaimAsStringList("permissions");
-            String kind = jwt.getClaimAsString("kind");
-            boolean isService = "service".equals(kind) || (roles != null && roles.contains("service"));
             return new AuthenticatedPrincipal(
                     userId, partyId, sid, kind == null ? "customer" : kind,
                     roles == null ? List.of() : roles,
@@ -136,6 +142,19 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 userId, claims.partyId(), claims.sessionId(),
                 claims.kind() == null ? "customer" : claims.kind(),
                 claims.roles(), claims.permissions(), isService);
+    }
+
+    private UUID resolveUserId(String subject, boolean isService) {
+        if (subject == null || subject.isBlank()) {
+            return null;
+        }
+        if (!isService) {
+            var mapped = userStore.findUserByKeycloakSubject(subject).map(UserAccount::userId);
+            if (mapped.isPresent()) {
+                return mapped.get();
+            }
+        }
+        return parseUuid(subject);
     }
 
     private UUID parseUuid(String raw) {
