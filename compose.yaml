@@ -40,7 +40,7 @@ services:
 
   identity-db:
     image: postgres:17-alpine
-    ports: ["5433:5432"]
+    ports: ["${IDENTITY_DB_PORT:-5433}:5432"]
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: ${DB_USER:-app}
@@ -67,7 +67,7 @@ services:
       - ./keycloak/realm-superapp-customers.json:/opt/keycloak/realm-templates/realm-superapp-customers.json:ro
       - ./keycloak/realm-superapp-staff.json:/opt/keycloak/realm-templates/realm-superapp-staff.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/superapp-customers HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/superapp-customers HTTP/1.1\\r\\nHost: 127.0.0.1:8080\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
       interval: 10s
       timeout: 5s
       retries: 30
