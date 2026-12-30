@@ -1,0 +1,42 @@
+package et.superapp.identity.adapter.out.provider.keycloak;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+class KeycloakRealmConfigTest {
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    @Test
+    void customerRealmEnforcesSecurityControlsAndClaims() throws Exception {
+        JsonNode realm = mapper.readTree(Files.readString(Path.of("keycloak/realm-superapp-customers.json")));
+
+        assertThat(realm.path("realm").asString()).isEqualTo("superapp-customers");
+        assertThat(realm.path("registrationAllowed").asBoolean()).isFalse();
+        assertThat(realm.path("bruteForceProtected").asBoolean()).isTrue();
+        assertThat(realm.path("failureFactor").asInt()).isEqualTo(5);
+        assertThat(realm.path("waitIncrementSeconds").asInt()).isEqualTo(900);
+        assertThat(realm.path("accessTokenLifespan").asInt()).isEqualTo(900);
+        assertThat(realm.path("ssoSessionMaxLifespan").asInt()).isEqualTo(604800);
+        assertThat(realm.path("revokeRefreshToken").asBoolean()).isTrue();
+        assertThat(realm.path("refreshTokenMaxReuse").asInt()).isZero();
+        assertThat(realm.path("passwordPolicy").asString()).contains("length(6)").contains("argon2");
+    }
+
+    @Test
+    void staffRealmEnforcesTwelveCharPasswordAndTotp() throws Exception {
+        JsonNode realm = mapper.readTree(Files.readString(Path.of("keycloak/realm-superapp-staff.json")));
+
+        assertThat(realm.path("realm").asString()).isEqualTo("superapp-staff");
+        assertThat(realm.path("registrationAllowed").asBoolean()).isFalse();
+        assertThat(realm.path("bruteForceProtected").asBoolean()).isTrue();
+        assertThat(realm.path("passwordPolicy").asString()).contains("length(12)").contains("argon2");
+        assertThat(realm.path("otpPolicyType").asString()).isEqualTo("totp");
+        assertThat(realm.path("clients").get(0).path("directAccessGrantsEnabled").asBoolean()).isFalse();
+    }
+}

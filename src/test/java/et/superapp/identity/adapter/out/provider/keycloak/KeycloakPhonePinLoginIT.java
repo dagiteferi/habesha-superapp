@@ -1,0 +1,174 @@
+package et.superapp.identity.adapter.out.provider.keycloak;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.nimbusds.jwt.SignedJWT;
+import et.superapp.identity.application.port.out.IdentityProviderPort;
+import et.superapp.identity.config.IdentityProperties;
+import et.superapp.identity.domain.exception.ErrorCode;
+import et.superapp.identity.domain.exception.IdentityException;
+import et.superapp.identity.domain.model.Language;
+import et.superapp.identity.domain.model.UserKind;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * Proves real Keycloak 26.4 handles:
+ * - customer login with UUID username (no phone PII in Keycloak) and 6-digit PIN
+ * - expected JWT claims (sub, partyId, kind, roles, permissions, sid, exp, aud)
+ * - refresh token rotation and revocation on reuse
+ * - brute-force lockout after 5 wrong PINs
+ * - staff realm enforcing 12+ character password and CONFIGURE_TOTP required action
+ */
+@Testcontainers
+class KeycloakPhonePinLoginIT {
+
+    @Container
+    static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
+            .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+            .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "test-admin-password-123")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of("keycloak/realm-superapp-customers.json").toAbsolutePath()),
+                    "/opt/keycloak/data/import/realm-superapp-customers.json")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of("keycloak/realm-superapp-staff.json").toAbsolutePath()),
+                    "/opt/keycloak/data/import/realm-superapp-staff.json")
+            .withCommand("start-dev", "--import-realm")
+            .withExposedPorts(8080)
+            .waitingFor(Wait.forHttp("/realms/superapp-customers").forStatusCode(200)
+                    .withStartupTimeout(Duration.ofSeconds(180)));
+
+    @Test
+    void provesKeycloakCustomerPinLoginClaimsRotationAndStaffPolicy() throws Exception {
+        String baseUrl = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080);
+
+        IdentityProperties props = new IdentityProperties(
+                "test",
+                UUID.fromString("00000000-0000-0000-0000-000000000001"),
+                300, 300, 3, 5, 15, 900, 604800, 120, 180, 24,
+                new IdentityProperties.RateLimit(5, 5),
+                new IdentityProperties.Sms("fake", "http://localhost:8099", 2000, 3000),
+                new IdentityProperties.Keycloak(
+                        true, baseUrl,
+                        "superapp-customers", "superapp-staff",
+                        "identity-service", "change-me-in-openbao",
+                        "identity-service-staff", "change-me-in-openbao",
+                        "master", "admin-cli", "admin", "test-admin-password-123",
+                        3000, 5000),
+                new IdentityProperties.Jwt(
+                        baseUrl + "/realms/superapp-customers",
+                        baseUrl + "/realms/superapp-staff",
+                        "superapp-api", "", ""),
+                new IdentityProperties.Crypto("", "", ""),
+                new IdentityProperties.Outbox(false, 1000, 50));
+
+        KeycloakIdentityProviderAdapter adapter = new KeycloakIdentityProviderAdapter(props);
+
+        UUID userId = UUID.randomUUID();
+        UUID partyId = UUID.randomUUID();
+        String subjectId = adapter.createCustomer(userId, "482913", Language.am, UserKind.customer);
+        adapter.updateUserAttributes(
+                "superapp-customers", subjectId, partyId, UserKind.customer,
+                List.of("PROFILE:READ", "DEVICE:MANAGE"));
+
+        try {
+            IdentityProviderPort.TokenPair login = adapter.authenticateCustomer(userId, "482913");
+            runAssertions(baseUrl, adapter, userId, partyId, subjectId, login);
+        } catch (Throwable t) {
+            System.err.println("=== KEYCLOAK LOGS ===\n" + KEYCLOAK.getLogs());
+            throw t;
+        }
+    }
+
+    private void runAssertions(
+            String baseUrl,
+            KeycloakIdentityProviderAdapter adapter,
+            UUID userId,
+            UUID partyId,
+            String subjectId,
+            IdentityProviderPort.TokenPair login) throws Exception {
+        SignedJWT jwt = SignedJWT.parse(login.accessToken());
+        assertThat(jwt.getJWTClaimsSet().getSubject()).isEqualTo(subjectId);
+        assertThat(jwt.getJWTClaimsSet().getAudience()).contains("superapp-api");
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("partyId")).isEqualTo(partyId.toString());
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("kind")).isEqualTo("customer");
+        assertThat(jwt.getJWTClaimsSet().getStringListClaim("roles")).contains("customer");
+        assertThat(jwt.getJWTClaimsSet().getStringListClaim("permissions"))
+                .contains("PROFILE:READ", "DEVICE:MANAGE");
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("sid")).isNotBlank();
+        assertThat(jwt.getJWTClaimsSet().getExpirationTime()).isNotNull();
+
+        // Refresh rotates tokens; reusing the old refresh token must fail
+        IdentityProviderPort.TokenPair rotated = adapter.refreshCustomer(login.refreshToken());
+        assertThat(rotated.refreshToken()).isNotEqualTo(login.refreshToken());
+        assertThatThrownBy(() -> adapter.refreshCustomer(login.refreshToken()))
+                .isInstanceOf(IdentityException.class)
+                .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+
+        // Staff user gets CONFIGURE_TOTP & UPDATE_PASSWORD required actions, and <12 char password is rejected
+        String staffSubject = adapter.createStaffUser(
+                UUID.randomUUID(), "reviewer@example.com",
+                List.of("REVIEWER"), List.of("REVIEW:CLAIM", "REVIEW:DECIDE"));
+        assertThat(staffSubject).isNotBlank();
+        String adminToken = fetchAdminToken(baseUrl);
+        RestClient adminClient = RestClient.create(baseUrl);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> staffRep = adminClient.get()
+                .uri("/admin/realms/superapp-staff/users/{id}", staffSubject)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .retrieve()
+                .body(java.util.Map.class);
+        @SuppressWarnings("unchecked")
+        List<String> requiredActions = (List<String>) staffRep.get("requiredActions");
+        assertThat(requiredActions).containsExactlyInAnyOrder("CONFIGURE_TOTP", "UPDATE_PASSWORD");
+        assertThatThrownBy(() -> adminClient.put()
+                .uri("/admin/realms/superapp-staff/users/{id}/reset-password", staffSubject)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(java.util.Map.of("type", "password", "value", "123456", "temporary", false))
+                .retrieve()
+                .toBodilessEntity())
+                .isInstanceOf(org.springframework.web.client.HttpClientErrorException.BadRequest.class);
+
+        // Wrong PIN 5 times triggers Keycloak brute force protection (6th with right PIN also refused)
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> adapter.authenticateCustomer(userId, "000000"))
+                    .isInstanceOf(IdentityException.class)
+                    .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        assertThatThrownBy(() -> adapter.authenticateCustomer(userId, "482913"))
+                .isInstanceOf(IdentityException.class)
+                .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+    }
+
+    private String fetchAdminToken(String baseUrl) {
+        RestClient client = RestClient.create(baseUrl);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", "admin-cli");
+        form.add("username", "admin");
+        form.add("password", "test-admin-password-123");
+        @SuppressWarnings("unchecked")
+        var tokenResp = client.post()
+                .uri("/realms/master/protocol/openid-connect/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(java.util.Map.class);
+        return String.valueOf(tokenResp.get("access_token"));
+    }
+}
