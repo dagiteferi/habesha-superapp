@@ -3,22 +3,104 @@ services:
     build: .
     ports: ["8081:8080"]
     environment:
-      ENVIRONMENT: dev
+      ENVIRONMENT: ${ENVIRONMENT:-dev}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_URL: jdbc:postgresql://identity-db:5432/app
+      DB_USER: ${DB_USER:-app}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-identity-kafka:9092}
+      KEYCLOAK_ENABLED: ${KEYCLOAK_ENABLED:-true}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://identity-keycloak:8080}
+      KEYCLOAK_CUSTOMER_REALM: ${KEYCLOAK_CUSTOMER_REALM:-superapp-customers}
+      KEYCLOAK_STAFF_REALM: ${KEYCLOAK_STAFF_REALM:-superapp-staff}
+      KEYCLOAK_CUSTOMER_CLIENT_ID: ${KEYCLOAK_CUSTOMER_CLIENT_ID:-identity-service}
+      KEYCLOAK_CUSTOMER_CLIENT_SECRET: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:-change-me-in-openbao}
+      KEYCLOAK_STAFF_CLIENT_ID: ${KEYCLOAK_STAFF_CLIENT_ID:-identity-service-staff}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:-change-me-in-openbao}
+      JWT_ISSUER: ${JWT_ISSUER:-http://identity-keycloak:8080/realms/superapp-customers}
+      JWT_STAFF_ISSUER: ${JWT_STAFF_ISSUER:-http://identity-keycloak:8080/realms/superapp-staff}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-superapp-api}
+      JWKS_URL: ${JWKS_URL:-http://identity-keycloak:8080/realms/superapp-customers/protocol/openid-connect/certs}
+      STAFF_JWKS_URL: ${STAFF_JWKS_URL:-http://identity-keycloak:8080/realms/superapp-staff/protocol/openid-connect/certs}
+      SMS_MODE: ${SMS_MODE:-http}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-http://identity-mock-server:8099}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      LOCK_THRESHOLD: ${LOCK_THRESHOLD:-5}
+      ACCESS_TTL: ${ACCESS_TTL:-900}
+      REFRESH_TTL: ${REFRESH_TTL:-604800}
+      IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY:-}
+      IDENTITY_HASH_KEY: ${IDENTITY_HASH_KEY:-}
+      EVENT_SIGNING_KEY: ${EVENT_SIGNING_KEY:-}
+      JWT_LOCAL_SIGNING_SECRET: ${JWT_LOCAL_SIGNING_SECRET:-}
     depends_on:
       identity-db: {condition: service_healthy}
+      identity-keycloak: {condition: service_healthy}
+      identity-kafka: {condition: service_healthy}
+      identity-mock-server: {condition: service_healthy}
+
   identity-db:
     image: postgres:17-alpine
     ports: ["5433:5432"]
     environment:
       POSTGRES_DB: app
-      POSTGRES_USER: app
+      POSTGRES_USER: ${DB_USER:-app}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     volumes: ["identity-db-data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-app} -d app"]
       interval: 5s
       retries: 20
+
+  identity-keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    ports: ["8180:8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-superapp-customers.json:/opt/keycloak/data/import/realm-superapp-customers.json:ro
+      - ./keycloak/realm-superapp-staff.json:/opt/keycloak/data/import/realm-superapp-staff.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/superapp-customers HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  identity-kafka:
+    image: apache/kafka:4.1.0
+    ports: ["9092:9092"]
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://identity-kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@identity-kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  identity-mock-server:
+    image: python:3.12-alpine
+    ports: ["8099:8099"]
+    command: ["python", "/app/server.py"]
+    volumes:
+      - ./docker/mock-sms/server.py:/app/server.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   identity-db-data:

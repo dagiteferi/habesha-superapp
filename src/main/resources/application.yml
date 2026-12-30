@@ -1,8 +1,32 @@
 spring:
   application:
     name: identity-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/app}
+    username: ${DB_USER:app}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
 server:
   shutdown: graceful
+
 management:
   endpoints:
     web:
@@ -16,3 +40,51 @@ management:
           include: livenessState
         ready:
           include: readinessState
+
+identity:
+  environment: ${ENVIRONMENT:dev}
+  tenant-id: ${TENANT_ID:00000000-0000-0000-0000-000000000001}
+  otp-ttl-seconds: ${OTP_TTL_SECONDS:300}
+  otp-token-ttl-seconds: ${OTP_TOKEN_TTL_SECONDS:300}
+  otp-max-attempts: ${OTP_MAX_ATTEMPTS:3}
+  lock-threshold: ${LOCK_THRESHOLD:5}
+  lock-duration-minutes: ${LOCK_DURATION_MINUTES:15}
+  access-ttl-seconds: ${ACCESS_TTL:900}
+  refresh-ttl-seconds: ${REFRESH_TTL:604800}
+  step-up-ttl-seconds: ${STEP_UP_TTL_SECONDS:120}
+  ussd-ttl-seconds: ${USSD_TTL_SECONDS:180}
+  recovery-waiting-hours: ${RECOVERY_WAITING_HOURS:24}
+  rate-limit:
+    otp-per-minute: ${OTP_RATE_LIMIT_PER_MIN:5}
+    login-per-minute: ${LOGIN_RATE_LIMIT_PER_MIN:5}
+  sms:
+    mode: ${SMS_MODE:http}
+    provider-url: ${SMS_PROVIDER_URL:http://localhost:8099}
+    connect-timeout-ms: ${SMS_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${SMS_READ_TIMEOUT_MS:3000}
+  keycloak:
+    enabled: ${KEYCLOAK_ENABLED:true}
+    base-url: ${KEYCLOAK_URL:http://localhost:8180}
+    customer-realm: ${KEYCLOAK_CUSTOMER_REALM:superapp-customers}
+    staff-realm: ${KEYCLOAK_STAFF_REALM:superapp-staff}
+    customer-client-id: ${KEYCLOAK_CUSTOMER_CLIENT_ID:identity-service}
+    customer-client-secret: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:}
+    staff-client-id: ${KEYCLOAK_STAFF_CLIENT_ID:identity-service-staff}
+    staff-client-secret: ${KEYCLOAK_STAFF_CLIENT_SECRET:}
+    connect-timeout-ms: ${KEYCLOAK_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${KEYCLOAK_READ_TIMEOUT_MS:4000}
+  jwt:
+    issuer: ${JWT_ISSUER:https://identity.superapp.local/realms/superapp-customers}
+    staff-issuer: ${JWT_STAFF_ISSUER:https://identity.superapp.local/realms/superapp-staff}
+    audience: ${JWT_AUDIENCE:superapp-api}
+    jwks-url: ${JWKS_URL:}
+    staff-jwks-url: ${STAFF_JWKS_URL:}
+    local-signing-secret: ${JWT_LOCAL_SIGNING_SECRET:}
+  crypto:
+    encryption-key-base64: ${IDENTITY_ENCRYPTION_KEY:}
+    hash-key-base64: ${IDENTITY_HASH_KEY:}
+    event-signing-key-base64: ${EVENT_SIGNING_KEY:}
+  outbox:
+    enabled: ${OUTBOX_ENABLED:true}
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: ${OUTBOX_BATCH_SIZE:50}

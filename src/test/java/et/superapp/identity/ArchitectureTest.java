@@ -16,14 +16,33 @@ class ArchitectureTest {
     void domainDependsOnNothingOutside() {
         noClasses().that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("..application..", "..adapter..", "..config..", "org.springframework..")
-                .allowEmptyShould(true).check(classes);
+                .resideInAnyPackage(
+                        "..application..",
+                        "..adapter..",
+                        "..config..",
+                        "org.springframework..",
+                        "jakarta.persistence..",
+                        "com.fasterxml..",
+                        "tools.jackson..")
+                .allowEmptyShould(true)
+                .check(classes);
     }
 
     @Test
     void applicationDoesNotDependOnAdapters() {
         noClasses().that().resideInAPackage("..application..")
-                .should().dependOnClassesThat().resideInAnyPackage("..adapter..", "..config..")
-                .allowEmptyShould(true).check(classes);
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..adapter..", "..config..", "jakarta.persistence..")
+                .allowEmptyShould(true)
+                .check(classes);
+    }
+
+    @Test
+    void webControllersDoNotDependOnPersistence() {
+        noClasses().that().resideInAPackage("..adapter.in.web..")
+                .should().dependOnClassesThat()
+                .resideInAPackage("..adapter.out.persistence..")
+                .allowEmptyShould(true)
+                .check(classes);
     }
 }

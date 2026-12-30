@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superapp.et/schemas/events/user.locked.v1.schema.json",
+  "title": "UserLockedV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["userId", "until"],
+  "properties": {
+    "userId": { "type": "string", "format": "uuid" },
+    "until": { "type": "string", "format": "date-time" }
+  }
+}
