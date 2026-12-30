@@ -29,7 +29,7 @@ class MultiIssuerJwtDecoderTest {
         assertThat(decoder.hasIssuer("https://evil.local/realms/other")).isFalse();
 
         SignedJWT wrongIss = new SignedJWT(
-                new JWSHeader(JWSAlgorithm.HS256),
+                new JWSHeader.Builder(JWSAlgorithm.HS256).keyID("identity-internal-hs256").build(),
                 new JWTClaimsSet.Builder()
                         .issuer("https://evil.local/realms/other")
                         .expirationTime(Date.from(Instant.now().plusSeconds(60)))

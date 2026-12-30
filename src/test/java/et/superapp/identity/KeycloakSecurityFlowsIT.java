@@ -10,6 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nimbusds.jwt.SignedJWT;
 import et.superapp.identity.adapter.out.provider.sms.FakeSmsSenderAdapter;
 import et.superapp.identity.adapter.out.ratelimit.InMemorySlidingWindowRateLimiter;
+import et.superapp.identity.application.port.out.TokenIssuerPort;
+import et.superapp.identity.domain.exception.ErrorCode;
+import et.superapp.identity.domain.exception.IdentityException;
+import et.superapp.identity.domain.model.UserKind;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
@@ -104,6 +108,9 @@ class KeycloakSecurityFlowsIT {
 
     @Autowired
     private InMemorySlidingWindowRateLimiter rateLimiter;
+
+    @Autowired
+    private TokenIssuerPort tokenIssuer;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -215,6 +222,83 @@ class KeycloakSecurityFlowsIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"blocked@example.com\",\"roles\":[\"SUPPORT\"]}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void ussdAndStepUpTokensWorkWithRealKeycloakEnabled() throws Exception {
+        String phone = "+251977000333";
+        JsonNode cust = registerCustomer(phone, "482913", "kc-dev-3");
+        UUID userId = UUID.fromString(cust.path("userId").asString());
+        String customerToken = cust.path("accessToken").asString();
+        String serviceToken = fetchClientCredentialsToken(
+                "superapp-customers", "internal-service-client", "change-me-in-openbao");
+
+        // 1. USSD PIN verify called with a REAL Keycloak service token returns an Identity-signed USSD JWT
+        MvcResult ussdRes = mockMvc.perform(post("/v1/users/pin/verify")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"%s\",\"pin\":\"482913\",\"channel\":\"ussd\"}".formatted(phone)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresIn").value(180))
+                .andReturn();
+        String ussdToken = mapper.readTree(ussdRes.getResponse().getContentAsString())
+                .path("accessToken").asString();
+        SignedJWT parsedUssd = SignedJWT.parse(ussdToken);
+        assertThat(parsedUssd.getHeader().getKeyID()).isEqualTo(TokenIssuerPort.INTERNAL_KEY_ID);
+        assertThat(parsedUssd.getJWTClaimsSet().getStringClaim("typ")).isEqualTo("ussd_access");
+
+        // 2. USSD token MUST be accepted by this service even while Keycloak JWKS verification is ON
+        mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + ussdToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId.toString()))
+                .andExpect(jsonPath("$.kind").value("customer"));
+
+        // 3. Step-up token issued using real Keycloak customer token
+        MvcResult stepRes = mockMvc.perform(post("/v1/auth/step-up")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pin\":\"482913\",\"amountSantim\":250000,\"reference\":\"PAY-KC-001\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresInSeconds").value(120))
+                .andReturn();
+        String stepUpToken = mapper.readTree(stepRes.getResponse().getContentAsString())
+                .path("stepUpToken").asString();
+
+        // Step-up verifies strictly for matching user, amount, and reference
+        tokenIssuer.verifyStepUpToken(stepUpToken, userId, 250000L, "PAY-KC-001");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        tokenIssuer.verifyStepUpToken(stepUpToken, userId, 999999L, "PAY-KC-001"))
+                .isInstanceOf(IdentityException.class)
+                .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        tokenIssuer.verifyStepUpToken(stepUpToken, userId, 250000L, "OTHER-REF"))
+                .isInstanceOf(IdentityException.class)
+                .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        tokenIssuer.verifyStepUpToken(stepUpToken, UUID.randomUUID(), 250000L, "PAY-KC-001"))
+                .isInstanceOf(IdentityException.class)
+                .extracting("code").isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+
+        // Step-up token MUST be refused as a general Bearer access token
+        mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + stepUpToken))
+                .andExpect(status().isUnauthorized());
+
+        // 4. An HS256 "access" token MUST be refused when Keycloak is enabled
+        String localAccess = tokenIssuer.issueAccessToken(
+                userId, null, UserKind.customer,
+                java.util.List.of("customer"), java.util.List.of(), UUID.randomUUID(), 300);
+        mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + localAccess))
+                .andExpect(status().isUnauthorized());
+
+        // 5. Disabling user via real Keycloak service token immediately revokes the USSD token
+        mockMvc.perform(post("/v1/users/" + userId + "/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"disabled\",\"reason\":\"Security check\"}"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + ussdToken))
+                .andExpect(status().isUnauthorized());
     }
 
     /**

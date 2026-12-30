@@ -149,6 +149,9 @@ public class LocalJwtTokenService implements TokenIssuerPort {
             if (!JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm())) {
                 throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
             }
+            if (!INTERNAL_KEY_ID.equals(jwt.getHeader().getKeyID())) {
+                throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+            }
             JWSVerifier verifier = new MACVerifier(signingKey);
             if (!jwt.verify(verifier)) {
                 throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
@@ -189,6 +192,25 @@ public class LocalJwtTokenService implements TokenIssuerPort {
         }
     }
 
+    @Override
+    public VerifiedClaims verifyStepUpToken(
+            String token, UUID expectedUserId, long expectedAmountSantim, String expectedReference) {
+        VerifiedClaims claims = verifyToken(token);
+        if (!"step_up".equals(claims.tokenType())) {
+            throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        if (expectedUserId == null || !expectedUserId.toString().equals(claims.subject())) {
+            throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        if (claims.amountSantim() == null || claims.amountSantim() != expectedAmountSantim) {
+            throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        if (expectedReference == null || !expectedReference.equals(claims.reference())) {
+            throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        return claims;
+    }
+
     public byte[] signingKeyBytes() {
         return signingKey.clone();
     }
@@ -196,7 +218,10 @@ public class LocalJwtTokenService implements TokenIssuerPort {
     private String sign(JWTClaimsSet claims) {
         try {
             JWSSigner signer = new MACSigner(signingKey);
-            SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+            JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.HS256)
+                    .keyID(INTERNAL_KEY_ID)
+                    .build();
+            SignedJWT jwt = new SignedJWT(header, claims);
             jwt.sign(signer);
             return jwt.serialize();
         } catch (JOSEException ex) {

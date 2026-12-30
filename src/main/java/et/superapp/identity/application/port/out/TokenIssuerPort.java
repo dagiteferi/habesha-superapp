@@ -21,7 +21,12 @@ public interface TokenIssuerPort {
 
     String issueUssdToken(UUID userId, UUID partyId, UUID sessionId, int ttlSeconds);
 
+    String INTERNAL_KEY_ID = "identity-internal-hs256";
+
     VerifiedClaims verifyToken(String token);
+
+    VerifiedClaims verifyStepUpToken(
+            String token, UUID expectedUserId, long expectedAmountSantim, String expectedReference);
 
     record VerifiedClaims(
             String subject,

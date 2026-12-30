@@ -1,5 +1,7 @@
 package et.superapp.identity.adapter.in.web;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jwt.SignedJWT;
 import et.superapp.identity.application.port.out.SessionStorePort;
 import et.superapp.identity.application.port.out.TokenIssuerPort;
 import et.superapp.identity.application.port.out.UserStorePort;
@@ -12,6 +14,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.text.ParseException;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -95,6 +98,23 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
     private AuthenticatedPrincipal verifyAndBuildPrincipal(String token) {
         if (jwksDecoder != null) {
+            if (isIdentityInternalToken(token)) {
+                TokenIssuerPort.VerifiedClaims claims = tokenIssuer.verifyToken(token);
+                // When Keycloak is enabled, HS256 internal tokens are accepted ONLY for USSD sessions.
+                // Step-up tokens and HS256 "access" tokens are strictly refused as Bearer access tokens.
+                if (!"ussd_access".equals(claims.tokenType())) {
+                    throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+                }
+                UUID userId = parseUuid(claims.subject());
+                if (sessionStore.isTokenRevoked(userId, claims.sessionId(), claims.issuedAt())) {
+                    throw new IdentityException(ErrorCode.AUTHENTICATION_REQUIRED);
+                }
+                return new AuthenticatedPrincipal(
+                        userId, claims.partyId(), claims.sessionId(),
+                        claims.kind() == null ? "customer" : claims.kind(),
+                        claims.roles(), claims.permissions(), false);
+            }
+
             Jwt jwt = jwksDecoder.decode(token);
             String iss = jwt.getIssuer() == null ? "" : jwt.getIssuer().toString();
             boolean validIssuer = iss.equals(properties.jwt().issuer())
@@ -142,6 +162,16 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 userId, claims.partyId(), claims.sessionId(),
                 claims.kind() == null ? "customer" : claims.kind(),
                 claims.roles(), claims.permissions(), isService);
+    }
+
+    private boolean isIdentityInternalToken(String token) {
+        try {
+            SignedJWT jwt = SignedJWT.parse(token);
+            return JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm())
+                    && TokenIssuerPort.INTERNAL_KEY_ID.equals(jwt.getHeader().getKeyID());
+        } catch (ParseException ex) {
+            return false;
+        }
     }
 
     private UUID resolveUserId(String subject, boolean isService) {
