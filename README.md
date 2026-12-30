@@ -46,13 +46,21 @@ Keycloak realm exports live in `keycloak/realm-superapp-customers.json` and
 No master-realm admin username or password is used. Each realm export defines a dedicated
 confidential client with `serviceAccountsEnabled: true` and only these `realm-management` roles:
 
-- `view-realm`
-- `view-users`
-- `query-users`
-- `manage-users`
-
-The `realm-admin` role is **not** granted. `KeycloakPhonePinLoginIT` verifies that the customer
-service account receives `403 Forbidden` when calling `/admin/realms/master/users`.
+- `realm-management` roles on `identity-service` / `identity-service-staff`:
+  - `view-realm`
+  - `view-users`
+  - `query-users`
+  - `manage-users`
+- The `realm-admin` role is **not** granted. `KeycloakPhonePinLoginIT` verifies that the customer
+  service account receives `403 Forbidden` when calling `/admin/realms/master/users`.
+- Service-to-service callers use the `internal-service-client` confidential client in
+  `superapp-customers`, whose service account holds the realm role `service` and attribute
+  `kind=service` (audience `superapp-api`). `KeycloakSecurityFlowsIT` verifies real RS256 service
+  tokens access `/v1/users/**` while customer tokens receive `403 Forbidden`.
+- Token verification uses `MultiIssuerJwtDecoder`, routing strictly by exact `iss` claim to both
+  `JWKS_URL` (customer realm) and `STAFF_JWKS_URL` (staff realm). Identity-signed HS256 tokens carry
+  `kid=identity-internal-hs256`: when Keycloak is enabled, only `typ=ussd_access` is accepted as a
+  Bearer token (`step_up` and HS256 `access` tokens are rejected).
 
 ## Endpoints
 
@@ -86,16 +94,20 @@ explicitly activate the `dev` profile (`SPRING_PROFILES_ACTIVE=dev KEYCLOAK_ENAB
 
 ## Running & Testing
 
+`compose.yaml` starts PostgreSQL, Keycloak 26.4 (with both realm exports), Kafka 4.1, and the mock
+SMS server (`docker/mock-sms/server.py`, matching `docs/mocks/sms.md`) together with
+`identity-service`.
+
 Requires Java 25, Maven 3.9+, and Docker (for Testcontainers).
 
 ```bash
-# Run unit tests, ArchUnit rules, PostgreSQL/Kafka integration tests, and live Keycloak 26.4 proof test
+# Run unit tests, ArchUnit rules, PostgreSQL/Kafka integration tests, and live Keycloak 26.4 ITs
 mvn -B verify
 
 # Build container image
 docker build -t identity-service .
 
-# Run locally with Docker Compose (requires external Keycloak/Kafka or full stack via deploy/compose.yaml)
+# Start full local stack (PostgreSQL, Keycloak, Kafka, mock SMS server, identity-service)
 cp .env.example .env
 docker compose up --build
 ```
@@ -106,15 +118,15 @@ docker compose up --build
   token verification, error shapes, event signing, and log masking (T02).
 - **Distributed rate limiting** — uses in-memory sliding-window counters inside the service;
   Valkey-backed gateway rate limiting is planned in T04.
-- **Real SMS provider** — uses fake/mock-server adapter behind `SmsSenderPort` pending telecom contract.
-- **Keycloak staff login / TOTP flow tests & multi-issuer JWKS decoder** — staff realm config is
-  imported and verified for policy enforcement (`length(12)`, `CONFIGURE_TOTP`), but a dual-realm
-  `JwtDecoder` routing by `iss` claim and end-to-end staff TOTP verification are follow-ups.
+- **Real SMS provider** — defaults to `SMS_MODE=http` (`MockServerSmsSenderAdapter`); `fake` SMS is
+  blocked outside explicit `dev`/`test` profiles and in `prod`/`staging`.
+- **End-to-end staff TOTP login flow** — dual-realm `JwtDecoder` verifies real RS256 staff
+  realm tokens; interactive TOTP enrollment/challenge UI test is a follow-up.
 - **Step-up via SMS code** — `POST /v1/auth/step-up` currently verifies PIN; adding OTP `code`
   verification tied to a challengeId is a follow-up.
 - **Recovery initiation endpoint** — `recovery_request` table is migrated and enforced by
   `POST /v1/auth/pin/reset`; the customer recovery initiation workflow belongs to T15.
 - **Production hardening** — mTLS termination, OpenBao secret injection, JSON log masking appender,
   and Security sign-off for Decision D3 (6-digit customer PIN).
-- **Asymmetric signing for step-up / USSD tokens** — currently HS256; switching to RS256/EdDSA
-  with a JWKS endpoint lets Wallet/USSD verify without sharing a symmetric secret.
+- **Asymmetric signing for step-up / USSD tokens** — currently HS256 with `kid=identity-internal-hs256`;
+  switching to RS256/EdDSA with a JWKS endpoint lets Wallet/USSD verify without sharing a symmetric secret.
