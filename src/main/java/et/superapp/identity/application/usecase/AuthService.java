@@ -4,6 +4,7 @@ import et.superapp.identity.application.port.out.AuditLogPort;
 import et.superapp.identity.application.port.out.CryptoPort;
 import et.superapp.identity.application.port.out.IdentityProviderPort;
 import et.superapp.identity.application.port.out.OutboxPort;
+import et.superapp.identity.application.port.out.RateLimiterPort;
 import et.superapp.identity.application.port.out.SessionStorePort;
 import et.superapp.identity.application.port.out.TokenIssuerPort;
 import et.superapp.identity.application.port.out.UserStorePort;
@@ -35,12 +36,14 @@ public class AuthService {
     private final CryptoPort crypto;
     private final OutboxPort outbox;
     private final AuditLogPort audit;
+    private final RateLimiterPort rateLimiter;
     private final UUID tenantId;
     private final boolean keycloakEnabled;
     private final int lockThreshold;
     private final Duration lockDuration;
     private final int accessTtlSeconds;
     private final int refreshTtlSeconds;
+    private final int loginPerMinute;
 
     public AuthService(
             UserStorePort userStore,
@@ -50,12 +53,14 @@ public class AuthService {
             CryptoPort crypto,
             OutboxPort outbox,
             AuditLogPort audit,
+            RateLimiterPort rateLimiter,
             @Value("${identity.tenant-id:00000000-0000-0000-0000-000000000001}") UUID tenantId,
             @Value("${identity.keycloak.enabled:true}") boolean keycloakEnabled,
             @Value("${identity.lock-threshold:5}") int lockThreshold,
             @Value("${identity.lock-duration-minutes:15}") int lockDurationMinutes,
             @Value("${identity.access-ttl-seconds:900}") int accessTtlSeconds,
-            @Value("${identity.refresh-ttl-seconds:604800}") int refreshTtlSeconds) {
+            @Value("${identity.refresh-ttl-seconds:604800}") int refreshTtlSeconds,
+            @Value("${identity.rate-limit.login-per-minute:5}") int loginPerMinute) {
         this.userStore = userStore;
         this.sessionStore = sessionStore;
         this.idp = idp;
@@ -63,18 +68,24 @@ public class AuthService {
         this.crypto = crypto;
         this.outbox = outbox;
         this.audit = audit;
+        this.rateLimiter = rateLimiter;
         this.tenantId = tenantId;
         this.keycloakEnabled = keycloakEnabled;
         this.lockThreshold = lockThreshold;
         this.lockDuration = Duration.ofMinutes(lockDurationMinutes);
         this.accessTtlSeconds = accessTtlSeconds;
         this.refreshTtlSeconds = refreshTtlSeconds;
+        this.loginPerMinute = loginPerMinute;
     }
 
     @Transactional(noRollbackFor = IdentityException.class)
     public TokenPairResponse login(PhoneNumber phone, Pin pin, DeviceKey deviceKey, String requestId) {
         Instant now = Instant.now();
         String phoneHash = crypto.keyedHash(phone.value());
+        String bucket = "login:" + phoneHash + ":" + crypto.sha256Hex(deviceKey.value());
+        if (!rateLimiter.tryAcquire(bucket, loginPerMinute, 60)) {
+            throw new IdentityException(ErrorCode.RATE_LIMITED);
+        }
         Optional<UserAccount> maybeUser = userStore.findUserByPhoneHashForUpdate(phoneHash);
 
         // Same answer for unknown user and wrong PIN to prevent user enumeration.

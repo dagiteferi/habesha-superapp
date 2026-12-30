@@ -2,6 +2,7 @@ package et.superapp.identity.application.usecase;
 
 import et.superapp.identity.application.port.out.CryptoPort;
 import et.superapp.identity.application.port.out.OtpStorePort;
+import et.superapp.identity.application.port.out.RateLimiterPort;
 import et.superapp.identity.application.port.out.SmsSenderPort;
 import et.superapp.identity.domain.exception.ErrorCode;
 import et.superapp.identity.domain.exception.IdentityException;
@@ -22,29 +23,39 @@ public class OtpService {
     private final OtpStorePort otpStore;
     private final SmsSenderPort smsSender;
     private final CryptoPort crypto;
+    private final RateLimiterPort rateLimiter;
     private final int otpTtlSeconds;
     private final int otpTokenTtlSeconds;
     private final int maxAttempts;
+    private final int otpPerMinute;
 
     public OtpService(
             OtpStorePort otpStore,
             SmsSenderPort smsSender,
             CryptoPort crypto,
+            RateLimiterPort rateLimiter,
             @Value("${identity.otp-ttl-seconds:300}") int otpTtlSeconds,
             @Value("${identity.otp-token-ttl-seconds:300}") int otpTokenTtlSeconds,
-            @Value("${identity.otp-max-attempts:3}") int maxAttempts) {
+            @Value("${identity.otp-max-attempts:3}") int maxAttempts,
+            @Value("${identity.rate-limit.otp-per-minute:5}") int otpPerMinute) {
         this.otpStore = otpStore;
         this.smsSender = smsSender;
         this.crypto = crypto;
+        this.rateLimiter = rateLimiter;
         this.otpTtlSeconds = otpTtlSeconds;
         this.otpTokenTtlSeconds = otpTokenTtlSeconds;
         this.maxAttempts = maxAttempts;
+        this.otpPerMinute = otpPerMinute;
     }
 
     public OtpAccepted requestOtp(PhoneNumber phone, OtpPurpose purpose, DeviceKey deviceKey) {
         UUID challengeId = UUID.randomUUID();
         String code = crypto.randomSixDigitCode();
         String phoneHash = crypto.keyedHash(phone.value());
+        String bucket = "otp:" + phoneHash + ":" + crypto.sha256Hex(deviceKey.value());
+        if (!rateLimiter.tryAcquire(bucket, otpPerMinute, 60)) {
+            throw new IdentityException(ErrorCode.RATE_LIMITED);
+        }
         byte[] phoneEnc = crypto.encrypt(phone.value());
         String codeHash = crypto.hashSecret(code);
         Instant expiresAt = Instant.now().plusSeconds(otpTtlSeconds);
