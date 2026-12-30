@@ -1,0 +1,902 @@
+openapi: 3.1.0
+info:
+  title: Habesha Superapp Identity Service API
+  version: 1.0.0
+  description: |
+    Identity service managing logins, PINs, one-time codes, devices, sessions,
+    step-up authentication, staff users/roles, and internal user lookup APIs.
+    Built on Keycloak (separate customer and staff realms) plus this service.
+    Customer 6-digit PIN requires signed CISO exception (D3) before launch.
+servers:
+  - url: http://localhost:8081
+    description: Local development
+tags:
+  - name: auth
+    description: Public and customer authentication endpoints
+  - name: me
+    description: Current user profile and device management
+  - name: internal
+    description: Service-to-service endpoints (mTLS + service token; never publicly routed)
+  - name: staff
+    description: Staff administration endpoints
+paths:
+  /v1/auth/otp:
+    post:
+      tags: [auth]
+      operationId: requestOtp
+      summary: Send a one-time code by SMS
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequest'
+      responses:
+        '202':
+          description: One-time code accepted for delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpAcceptedResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /v1/auth/otp/verify:
+    post:
+      tags: [auth]
+      operationId: verifyOtp
+      summary: Check the one-time code
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerifyRequest'
+      responses:
+        '200':
+          description: Code verified; single-use otpToken issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpVerifiedResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422':
+          description: CODE_INVALID, CODE_EXPIRED, or VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Create a customer login
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Login created and initial session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: PHONE_IN_USE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /v1/auth/token:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in with phone, PIN and deviceKey
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: DEVICE_NOT_TRUSTED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429':
+          description: ACCOUNT_LOCKED or RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshToken
+      summary: Rotate access and refresh tokens
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: REFRESH_IN_FLIGHT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+
+  /v1/auth/step-up:
+    post:
+      tags: [auth]
+      operationId: stepUp
+      summary: Issue second-factor token bound to one action
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpRequest'
+      responses:
+        '200':
+          description: Step-up token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current session
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      responses:
+        '204':
+          description: Session revoked
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/auth/pin/reset:
+    post:
+      tags: [auth]
+      operationId: resetPin
+      summary: Set a new PIN after recovery waiting period
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinResetRequest'
+      responses:
+        '204':
+          description: PIN updated and active sessions revoked
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: WAITING_PERIOD
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listSessions
+      summary: List active sessions for current user
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      responses:
+        '200':
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      operationId: revokeSession
+      summary: Revoke a session belonging to current user
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Session revoked
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Return current user profile summary
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/me/devices:
+    get:
+      tags: [me]
+      operationId: listDevices
+      summary: List trusted devices for current user
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      responses:
+        '200':
+          description: Devices list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceListResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/me/devices/{id}:
+    delete:
+      tags: [me]
+      operationId: removeDevice
+      summary: Remove a trusted device belonging to current user
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '204':
+          description: Device revoked
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/users/lookup:
+    post:
+      tags: [internal]
+      operationId: lookupUser
+      summary: Find a user by phone (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserLookupRequest'
+      responses:
+        '200':
+          description: Found user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserLookupResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /v1/users/{userId}/contact:
+    get:
+      tags: [internal]
+      operationId: getUserContact
+      summary: Get phone and language for messages (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Contact info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserContactResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/users/by-party/{partyId}:
+    get:
+      tags: [internal]
+      operationId: getUsersByParty
+      summary: List users linked to a party (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/PartyIdPath'
+      responses:
+        '200':
+          description: Users of the party
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersByPartyResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/users/{userId}/party:
+    put:
+      tags: [internal]
+      operationId: linkUserParty
+      summary: Link a login to a party (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPartyRequest'
+      responses:
+        '204':
+          description: Party linked
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /v1/users/{userId}/status:
+    post:
+      tags: [internal]
+      operationId: changeUserStatus
+      summary: Activate, lock or disable a user (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeStatusRequest'
+      responses:
+        '204':
+          description: Status updated
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /v1/users/pin/verify:
+    post:
+      tags: [internal]
+      operationId: verifyUssdPin
+      summary: USSD PIN check returning a short-lived token (internal service only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UssdPinVerifyRequest'
+      responses:
+        '200':
+          description: Short-lived USSD access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UssdPinVerifyResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429':
+          description: ACCOUNT_LOCKED or RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/staff/users:
+    post:
+      tags: [staff]
+      operationId: createStaffUser
+      summary: Create a staff user (requires perm:USER:CREATE)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffUserRequest'
+      responses:
+        '201':
+          description: Staff user created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateStaffUserResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /v1/staff/users/{id}/roles:
+    put:
+      tags: [staff]
+      operationId: updateStaffRoles
+      summary: Change roles of a staff user (requires perm:USER:ASSIGN)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStaffRolesRequest'
+      responses:
+        '204':
+          description: Roles updated and existing sessions revoked
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: FORBIDDEN or SELF_APPROVAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    XRequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PartyIdPath:
+      name: partyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: BAD_REQUEST
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: AUTHENTICATION_REQUIRED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: FORBIDDEN
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: NOT_FOUND
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Conflict:
+      description: CONFLICT
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ValidationFailed:
+      description: VALIDATION_FAILED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: RATE_LIMITED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    DependencyUnavailable:
+      description: DEPENDENCY_UNAVAILABLE
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    Phone:
+      type: string
+      pattern: '^\+251[0-9]{9}$'
+      example: '+251911234567'
+    Pin:
+      type: string
+      pattern: '^[0-9]{6}$'
+      writeOnly: true
+    OtpCode:
+      type: string
+      pattern: '^[0-9]{6}$'
+      writeOnly: true
+    DeviceKey:
+      type: string
+      minLength: 1
+      maxLength: 100
+    Language:
+      type: string
+      enum: [am, om, en]
+    UserKind:
+      type: string
+      enum: [customer, agent, merchant, staff]
+    UserStatus:
+      type: string
+      enum: [active, locked, disabled]
+    OtpPurpose:
+      type: string
+      enum: [register, login, pin_reset, device]
+
+    OtpRequest:
+      type: object
+      required: [phone, purpose, deviceKey]
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+        purpose: { $ref: '#/components/schemas/OtpPurpose' }
+        deviceKey: { $ref: '#/components/schemas/DeviceKey' }
+
+    OtpAcceptedResponse:
+      type: object
+      required: [challengeId, expiresInSeconds]
+      properties:
+        challengeId: { type: string, format: uuid }
+        expiresInSeconds: { type: integer, minimum: 1 }
+
+    OtpVerifyRequest:
+      type: object
+      required: [challengeId, code]
+      properties:
+        challengeId: { type: string, format: uuid }
+        code: { $ref: '#/components/schemas/OtpCode' }
+
+    OtpVerifiedResponse:
+      type: object
+      required: [otpToken, expiresInSeconds]
+      properties:
+        otpToken: { type: string }
+        expiresInSeconds: { type: integer, minimum: 1 }
+
+    RegisterRequest:
+      type: object
+      required: [otpToken, pin, deviceKey, language]
+      properties:
+        otpToken: { type: string }
+        pin: { $ref: '#/components/schemas/Pin' }
+        deviceKey: { $ref: '#/components/schemas/DeviceKey' }
+        language: { $ref: '#/components/schemas/Language' }
+
+    RegisterResponse:
+      type: object
+      required: [userId, accessToken, refreshToken, expiresIn]
+      properties:
+        userId: { type: string, format: uuid }
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, minimum: 1 }
+
+    LoginRequest:
+      type: object
+      required: [phone, pin, deviceKey]
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+        pin: { $ref: '#/components/schemas/Pin' }
+        deviceKey: { $ref: '#/components/schemas/DeviceKey' }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    TokenResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, minimum: 1 }
+
+    StepUpRequest:
+      type: object
+      required: [amountSantim, reference]
+      properties:
+        pin: { $ref: '#/components/schemas/Pin' }
+        code: { $ref: '#/components/schemas/OtpCode' }
+        amountSantim: { type: integer, format: int64, minimum: 0 }
+        reference: { type: string, minLength: 1, maxLength: 100 }
+
+    StepUpResponse:
+      type: object
+      required: [stepUpToken, expiresInSeconds]
+      properties:
+        stepUpToken: { type: string }
+        expiresInSeconds: { type: integer, minimum: 1 }
+
+    PinResetRequest:
+      type: object
+      required: [otpToken, newPin, recoveryId]
+      properties:
+        otpToken: { type: string }
+        newPin: { $ref: '#/components/schemas/Pin' }
+        recoveryId: { type: string, format: uuid }
+
+    SessionItem:
+      type: object
+      required: [sessionId, deviceName, createdAt, current]
+      properties:
+        sessionId: { type: string, format: uuid }
+        deviceName: { type: string, minLength: 1, maxLength: 100 }
+        createdAt: { type: string, format: date-time }
+        current: { type: boolean }
+
+    SessionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SessionItem' }
+
+    MeResponse:
+      type: object
+      required: [userId, kind, language]
+      properties:
+        userId: { type: string, format: uuid }
+        partyRef: { type: string, format: uuid, nullable: true }
+        kind: { $ref: '#/components/schemas/UserKind' }
+        language: { $ref: '#/components/schemas/Language' }
+
+    DeviceItem:
+      type: object
+      required: [id, name, trustedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        trustedAt: { type: string, format: date-time }
+
+    DeviceListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DeviceItem' }
+
+    UserLookupRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+
+    UserLookupResponse:
+      type: object
+      required: [userId, status]
+      properties:
+        userId: { type: string, format: uuid }
+        partyRef: { type: string, format: uuid, nullable: true }
+        status: { $ref: '#/components/schemas/UserStatus' }
+
+    UserContactResponse:
+      type: object
+      required: [phone, language]
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+        language: { $ref: '#/components/schemas/Language' }
+
+    UserPartyItem:
+      type: object
+      required: [userId, kind]
+      properties:
+        userId: { type: string, format: uuid }
+        kind: { type: string, minLength: 1, maxLength: 100 }
+
+    UsersByPartyResponse:
+      type: object
+      required: [userIds]
+      properties:
+        userIds:
+          type: array
+          items: { $ref: '#/components/schemas/UserPartyItem' }
+
+    LinkPartyRequest:
+      type: object
+      required: [partyRef]
+      properties:
+        partyRef: { type: string, format: uuid }
+
+    ChangeStatusRequest:
+      type: object
+      required: [status, reason]
+      properties:
+        status: { $ref: '#/components/schemas/UserStatus' }
+        reason: { type: string, minLength: 1, maxLength: 100 }
+
+    UssdPinVerifyRequest:
+      type: object
+      required: [phone, pin, channel]
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+        pin: { $ref: '#/components/schemas/Pin' }
+        channel: { type: string, enum: [ussd] }
+
+    UssdPinVerifyResponse:
+      type: object
+      required: [accessToken, expiresIn]
+      properties:
+        accessToken: { type: string }
+        expiresIn: { type: integer, minimum: 1 }
+
+    CreateStaffUserRequest:
+      type: object
+      required: [email, roles]
+      properties:
+        email: { type: string, format: email }
+        roles:
+          type: array
+          minItems: 1
+          items: { type: string }
+
+    CreateStaffUserResponse:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+
+    UpdateStaffRolesRequest:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          minItems: 1
+          items: { type: string }
+
+    ErrorDetail:
+      type: object
+      properties:
+        field: { type: string }
+        issue: { type: string }
+
+    ErrorBody:
+      type: object
+      required: [code, message, details]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details:
+          type: array
+          items: { $ref: '#/components/schemas/ErrorDetail' }
+
+    ErrorResponse:
+      type: object
+      required: [success, error, requestId, timestamp, path]
+      properties:
+        success: { type: boolean, const: false }
+        error: { $ref: '#/components/schemas/ErrorBody' }
+        requestId: { type: string }
+        timestamp: { type: string, format: date-time }
+        path: { type: string }

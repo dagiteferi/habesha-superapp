@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superapp.et/schemas/events/user.registered.v1.schema.json",
+  "title": "UserRegisteredV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["userId", "kind"],
+  "properties": {
+    "userId": { "type": "string", "format": "uuid" },
+    "kind": { "type": "string", "minLength": 1, "maxLength": 100 }
+  }
+}

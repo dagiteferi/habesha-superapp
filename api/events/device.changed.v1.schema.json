@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superapp.et/schemas/events/device.changed.v1.schema.json",
+  "title": "DeviceChangedV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["userId", "deviceId"],
+  "properties": {
+    "userId": { "type": "string", "format": "uuid" },
+    "partyId": { "type": ["string", "null"], "format": "uuid" },
+    "deviceId": { "type": "string", "format": "uuid" }
+  }
+}
