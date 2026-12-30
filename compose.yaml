@@ -3,9 +3,32 @@ services:
     build: .
     ports: ["8081:8080"]
     environment:
-      ENVIRONMENT: dev
+      ENVIRONMENT: ${ENVIRONMENT:-dev}
       DB_URL: jdbc:postgresql://identity-db:5432/app
+      DB_USER: ${DB_USER:-app}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
+      KEYCLOAK_ENABLED: ${KEYCLOAK_ENABLED:-true}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_CUSTOMER_REALM: ${KEYCLOAK_CUSTOMER_REALM:-superapp-customers}
+      KEYCLOAK_STAFF_REALM: ${KEYCLOAK_STAFF_REALM:-superapp-staff}
+      KEYCLOAK_CUSTOMER_CLIENT_ID: ${KEYCLOAK_CUSTOMER_CLIENT_ID:-identity-service}
+      KEYCLOAK_CUSTOMER_CLIENT_SECRET: ${KEYCLOAK_CUSTOMER_CLIENT_SECRET:-}
+      KEYCLOAK_STAFF_CLIENT_ID: ${KEYCLOAK_STAFF_CLIENT_ID:-identity-service-staff}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:-}
+      JWT_ISSUER: ${JWT_ISSUER:-http://keycloak:8080/realms/superapp-customers}
+      JWT_STAFF_ISSUER: ${JWT_STAFF_ISSUER:-http://keycloak:8080/realms/superapp-staff}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-superapp-api}
+      JWKS_URL: ${JWKS_URL:-http://keycloak:8080/realms/superapp-customers/protocol/openid-connect/certs}
+      SMS_MODE: ${SMS_MODE:-fake}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-http://mock-server:8099}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      LOCK_THRESHOLD: ${LOCK_THRESHOLD:-5}
+      ACCESS_TTL: ${ACCESS_TTL:-900}
+      REFRESH_TTL: ${REFRESH_TTL:-604800}
+      IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY:-}
+      IDENTITY_HASH_KEY: ${IDENTITY_HASH_KEY:-}
+      EVENT_SIGNING_KEY: ${EVENT_SIGNING_KEY:-}
     depends_on:
       identity-db: {condition: service_healthy}
   identity-db:
@@ -13,11 +36,11 @@ services:
     ports: ["5433:5432"]
     environment:
       POSTGRES_DB: app
-      POSTGRES_USER: app
+      POSTGRES_USER: ${DB_USER:-app}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     volumes: ["identity-db-data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-app} -d app"]
       interval: 5s
       retries: 20
 volumes:
