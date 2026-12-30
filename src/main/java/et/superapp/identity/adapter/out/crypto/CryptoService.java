@@ -7,12 +7,16 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Set;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +25,8 @@ public class CryptoService implements CryptoPort {
 
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_BITS = 128;
+    private static final Set<String> EPHEMERAL_ALLOWED_PROFILES = Set.of("dev", "test");
+    private static final Set<String> STRICT_ENVS = Set.of("prod", "production", "staging", "stage");
 
     private final SecretKeySpec aesKey;
     private final SecretKeySpec hmacKey;
@@ -28,24 +34,30 @@ public class CryptoService implements CryptoPort {
             Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public CryptoService(IdentityProperties properties) {
-        String env = properties.environment() == null ? "dev" : properties.environment();
-        byte[] encBytes = resolveKey(properties.crypto().encryptionKeyBase64(), env, "IDENTITY_ENCRYPTION_KEY", 32);
-        byte[] macBytes = resolveKey(properties.crypto().hashKeyBase64(), env, "IDENTITY_HASH_KEY", 32);
+    public CryptoService(IdentityProperties properties, Environment environment) {
+        String env = properties.environment() == null ? "" : properties.environment().trim().toLowerCase(Locale.ROOT);
+        boolean allowEphemeral = Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(EPHEMERAL_ALLOWED_PROFILES::contains)
+                && !STRICT_ENVS.contains(env);
+        byte[] encBytes = resolveKey(
+                properties.crypto().encryptionKeyBase64(), allowEphemeral, "IDENTITY_ENCRYPTION_KEY", 32);
+        byte[] macBytes = resolveKey(
+                properties.crypto().hashKeyBase64(), allowEphemeral, "IDENTITY_HASH_KEY", 32);
         this.aesKey = new SecretKeySpec(encBytes, "AES");
         this.hmacKey = new SecretKeySpec(macBytes, "HmacSHA256");
     }
 
-    private byte[] resolveKey(String base64, String env, String name, int minBytes) {
+    private byte[] resolveKey(String base64, boolean allowEphemeral, String name, int minBytes) {
         if (base64 != null && !base64.isBlank()) {
             byte[] decoded = Base64.getDecoder().decode(base64);
             if (decoded.length < minBytes) {
                 throw new IllegalStateException(name + " must be at least " + minBytes + " bytes");
             }
-            return decoded.length == minBytes ? decoded : java.util.Arrays.copyOf(decoded, minBytes);
+            return decoded.length == minBytes ? decoded : Arrays.copyOf(decoded, minBytes);
         }
-        if ("prod".equalsIgnoreCase(env) || "production".equalsIgnoreCase(env)) {
-            throw new IllegalStateException(name + " must be configured from OpenBao in production");
+        if (!allowEphemeral) {
+            throw new IllegalStateException(
+                    name + " must be configured from OpenBao outside explicit 'dev'/'test' profiles");
         }
         byte[] ephemeral = new byte[minBytes];
         new SecureRandom().nextBytes(ephemeral);

@@ -46,7 +46,8 @@ public class LocalJwtTokenService implements TokenIssuerPort {
         this.localLoginAllowed = hasLocalProfile
                 && !"prod".equals(normalizedEnv)
                 && !"production".equals(normalizedEnv)
-                && !"staging".equals(normalizedEnv);
+                && !"staging".equals(normalizedEnv)
+                && !"stage".equals(normalizedEnv);
         String configured = properties.jwt().localSigningSecret();
         if (configured != null && !configured.isBlank()) {
             byte[] decoded;
@@ -59,8 +60,9 @@ public class LocalJwtTokenService implements TokenIssuerPort {
                 throw new IllegalStateException("JWT_LOCAL_SIGNING_SECRET must be at least 32 bytes");
             }
             this.signingKey = decoded;
-        } else if ("prod".equalsIgnoreCase(env) || "production".equalsIgnoreCase(env)) {
-            throw new IllegalStateException("JWT_LOCAL_SIGNING_SECRET must be configured in production");
+        } else if (!this.localLoginAllowed) {
+            throw new IllegalStateException(
+                    "JWT_LOCAL_SIGNING_SECRET must be configured outside explicit 'dev'/'test' profiles");
         } else {
             byte[] ephemeral = new byte[32];
             new SecureRandom().nextBytes(ephemeral);

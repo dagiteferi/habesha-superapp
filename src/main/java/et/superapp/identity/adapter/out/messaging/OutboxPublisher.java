@@ -6,16 +6,20 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -32,6 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class OutboxPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
+    private static final Set<String> EPHEMERAL_ALLOWED_PROFILES = Set.of("dev", "test");
+    private static final Set<String> STRICT_ENVS = Set.of("prod", "production", "staging", "stage");
 
     private final JdbcTemplate jdbc;
     private final KafkaTemplate<String, String> kafka;
@@ -44,17 +50,21 @@ public class OutboxPublisher {
             JdbcTemplate jdbc,
             KafkaTemplate<String, String> kafka,
             IdentityProperties properties,
+            Environment environment,
             @Value("${identity.outbox.enabled:true}") boolean enabled,
             @Value("${identity.outbox.batch-size:50}") int batchSize) {
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.enabled = enabled;
         this.batchSize = batchSize;
-        this.signingKey = resolveSigningKey(properties);
+        this.signingKey = resolveSigningKey(properties, environment);
     }
 
-    private SecretKeySpec resolveSigningKey(IdentityProperties properties) {
-        String env = properties.environment() == null ? "dev" : properties.environment();
+    private SecretKeySpec resolveSigningKey(IdentityProperties properties, Environment environment) {
+        String env = properties.environment() == null ? "" : properties.environment().trim().toLowerCase(Locale.ROOT);
+        boolean allowEphemeral = Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(EPHEMERAL_ALLOWED_PROFILES::contains)
+                && !STRICT_ENVS.contains(env);
         String configured = properties.crypto() == null ? null : properties.crypto().eventSigningKeyBase64();
         if (configured != null && !configured.isBlank()) {
             byte[] decoded = Base64.getDecoder().decode(configured);
@@ -63,8 +73,9 @@ public class OutboxPublisher {
             }
             return new SecretKeySpec(decoded, "HmacSHA256");
         }
-        if ("prod".equalsIgnoreCase(env) || "production".equalsIgnoreCase(env)) {
-            throw new IllegalStateException("EVENT_SIGNING_KEY must be configured from OpenBao in production");
+        if (!allowEphemeral) {
+            throw new IllegalStateException(
+                    "EVENT_SIGNING_KEY must be configured from OpenBao outside explicit 'dev'/'test' profiles");
         }
         byte[] ephemeral = new byte[32];
         new SecureRandom().nextBytes(ephemeral);

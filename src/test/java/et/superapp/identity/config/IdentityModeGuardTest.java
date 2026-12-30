@@ -3,8 +3,10 @@ package et.superapp.identity.config;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import et.superapp.identity.adapter.out.crypto.CryptoService;
 import et.superapp.identity.adapter.out.crypto.LocalJwtTokenService;
 import et.superapp.identity.domain.model.UserKind;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -87,5 +89,44 @@ class IdentityModeGuardTest {
                 List.of("customer"), List.of(), UUID.randomUUID(), 900))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("forbidden");
+    }
+
+    @Test
+    void requiresEncryptionHashAndSigningKeysOutsideDevAndTest() {
+        MockEnvironment noProfile = new MockEnvironment();
+        assertThatThrownBy(() -> new CryptoService(props("dev", true), noProfile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("IDENTITY_ENCRYPTION_KEY");
+
+        MockEnvironment devProfile = new MockEnvironment();
+        devProfile.setActiveProfiles("dev");
+        assertThatThrownBy(() -> new CryptoService(props("staging", true), devProfile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("IDENTITY_ENCRYPTION_KEY");
+
+        assertThatThrownBy(() -> new CryptoService(props("prod", true), devProfile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("IDENTITY_ENCRYPTION_KEY");
+
+        // With explicit 32-byte keys, staging starts cleanly
+        String key32 = Base64.getEncoder().encodeToString(new byte[32]);
+        IdentityProperties configured = new IdentityProperties(
+                "staging", UUID.randomUUID(), 300, 300, 3, 5, 15, 900, 604800, 120, 180, 24,
+                new IdentityProperties.RateLimit(5, 5),
+                new IdentityProperties.Sms("http", "http://localhost:8099", 1000, 1000),
+                null,
+                new IdentityProperties.Jwt(
+                        "https://id.local/customers", "https://id.local/staff", "superapp-api", "", "", key32),
+                new IdentityProperties.Crypto(key32, key32, key32),
+                new IdentityProperties.Outbox(false, 1000, 50));
+        assertThatCode(() -> new CryptoService(configured, noProfile)).doesNotThrowAnyException();
+
+        // Missing JWT_LOCAL_SIGNING_SECRET fails fast outside dev/test and in staging
+        assertThatThrownBy(() -> new LocalJwtTokenService(props("staging", true), devProfile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_LOCAL_SIGNING_SECRET");
+        assertThatThrownBy(() -> new LocalJwtTokenService(props("dev", true), noProfile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_LOCAL_SIGNING_SECRET");
     }
 }
