@@ -30,34 +30,36 @@ public class OtpStoreAdapter implements OtpStorePort {
                     return existing;
                 })
                 .orElseGet(() -> new OtpChallengeEntity(
-                        challenge.id(), challenge.phoneHash(), challenge.purpose().name(),
-                        challenge.deviceKey(), challenge.codeHash(), challenge.attempts(),
-                        challenge.expiresAt(), challenge.usedAt(), now));
-        challenges.save(entity);
+                        challenge.id(), challenge.phoneHash(), challenge.phoneEnc(),
+                        challenge.purpose().name(), challenge.deviceKey(), challenge.codeHash(),
+                        challenge.attempts(), challenge.expiresAt(), challenge.usedAt(), now));
+        challenges.saveAndFlush(entity);
     }
 
     @Override
     public Optional<OtpChallenge> findChallengeForUpdate(UUID challengeId) {
         return challenges.findByIdForUpdate(challengeId)
                 .map(e -> new OtpChallenge(
-                        e.getId(), e.getPhoneHash(), OtpPurpose.valueOf(e.getPurpose()),
+                        e.getId(), e.getPhoneHash(), e.getPhoneEnc(),
+                        OtpPurpose.valueOf(e.getPurpose()),
                         e.getDeviceKey(), e.getCodeHash(), e.getAttempts(),
                         e.getExpiresAt(), e.getUsedAt()));
     }
 
     @Override
     public void saveOtpToken(
-            String tokenHash, UUID challengeId, String phoneHash,
+            String tokenHash, UUID challengeId, String phoneHash, byte[] phoneEnc,
             OtpPurpose purpose, String deviceKey, Instant expiresAt) {
-        tokens.save(new OtpTokenEntity(
-                tokenHash, challengeId, phoneHash, purpose.name(), deviceKey, expiresAt, Instant.now()));
+        tokens.saveAndFlush(new OtpTokenEntity(
+                tokenHash, challengeId, phoneHash, phoneEnc,
+                purpose.name(), deviceKey, expiresAt, Instant.now()));
     }
 
     @Override
     public Optional<OtpTokenRecord> findOtpTokenForUpdate(String tokenHash) {
         return tokens.findByTokenHashForUpdate(tokenHash)
                 .map(e -> new OtpTokenRecord(
-                        e.getTokenHash(), e.getChallengeId(), e.getPhoneHash(),
+                        e.getTokenHash(), e.getChallengeId(), e.getPhoneHash(), e.getPhoneEnc(),
                         OtpPurpose.valueOf(e.getPurpose()), e.getDeviceKey(),
                         e.getExpiresAt(), e.getUsedAt()));
     }

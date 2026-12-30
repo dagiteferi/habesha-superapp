@@ -45,6 +45,7 @@ public class OtpService {
         UUID challengeId = UUID.randomUUID();
         String code = crypto.randomSixDigitCode();
         String phoneHash = crypto.keyedHash(phone.value());
+        byte[] phoneEnc = crypto.encrypt(phone.value());
         String codeHash = crypto.hashSecret(code);
         Instant expiresAt = Instant.now().plusSeconds(otpTtlSeconds);
 
@@ -58,7 +59,7 @@ public class OtpService {
         }
 
         OtpChallenge challenge = OtpChallenge.create(
-                challengeId, phoneHash, purpose, deviceKey.value(), codeHash, expiresAt);
+                challengeId, phoneHash, phoneEnc, purpose, deviceKey.value(), codeHash, expiresAt);
         otpStore.saveChallenge(challenge);
         return new OtpAccepted(challengeId, otpTtlSeconds);
     }
@@ -83,7 +84,7 @@ public class OtpService {
         String rawToken = crypto.randomOpaqueToken();
         String tokenHash = crypto.sha256Hex(rawToken);
         otpStore.saveOtpToken(
-                tokenHash, challenge.id(), challenge.phoneHash(),
+                tokenHash, challenge.id(), challenge.phoneHash(), challenge.phoneEnc(),
                 challenge.purpose(), challenge.deviceKey(), now.plusSeconds(otpTokenTtlSeconds));
         return new OtpVerified(rawToken, otpTokenTtlSeconds);
     }

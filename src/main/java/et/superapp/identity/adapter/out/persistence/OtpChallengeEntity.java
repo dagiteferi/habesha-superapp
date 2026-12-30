@@ -17,6 +17,9 @@ public class OtpChallengeEntity {
     @Column(name = "phone_hash", nullable = false)
     private String phoneHash;
 
+    @Column(name = "phone_enc")
+    private byte[] phoneEnc;
+
     @Column(name = "purpose", nullable = false)
     private String purpose;
 
@@ -44,10 +47,11 @@ public class OtpChallengeEntity {
     protected OtpChallengeEntity() {}
 
     public OtpChallengeEntity(
-            UUID id, String phoneHash, String purpose, String deviceKey, String codeHash,
+            UUID id, String phoneHash, byte[] phoneEnc, String purpose, String deviceKey, String codeHash,
             int attempts, Instant expiresAt, Instant usedAt, Instant now) {
         this.id = id;
         this.phoneHash = phoneHash;
+        this.phoneEnc = phoneEnc;
         this.purpose = purpose;
         this.deviceKey = deviceKey;
         this.codeHash = codeHash;
@@ -60,6 +64,7 @@ public class OtpChallengeEntity {
 
     public UUID getId() { return id; }
     public String getPhoneHash() { return phoneHash; }
+    public byte[] getPhoneEnc() { return phoneEnc; }
     public String getPurpose() { return purpose; }
     public String getDeviceKey() { return deviceKey; }
     public String getCodeHash() { return codeHash; }

@@ -9,6 +9,7 @@ import java.util.UUID;
 public final class OtpChallenge {
     private final UUID id;
     private final String phoneHash;
+    private final byte[] phoneEnc;
     private final OtpPurpose purpose;
     private final String deviceKey;
     private final String codeHash;
@@ -19,6 +20,7 @@ public final class OtpChallenge {
     public OtpChallenge(
             UUID id,
             String phoneHash,
+            byte[] phoneEnc,
             OtpPurpose purpose,
             String deviceKey,
             String codeHash,
@@ -27,12 +29,36 @@ public final class OtpChallenge {
             Instant usedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.phoneHash = Objects.requireNonNull(phoneHash, "phoneHash");
+        this.phoneEnc = phoneEnc == null ? null : phoneEnc.clone();
         this.purpose = Objects.requireNonNull(purpose, "purpose");
         this.deviceKey = deviceKey;
         this.codeHash = Objects.requireNonNull(codeHash, "codeHash");
         this.attempts = Math.max(0, attempts);
         this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
         this.usedAt = usedAt;
+    }
+
+    public OtpChallenge(
+            UUID id,
+            String phoneHash,
+            OtpPurpose purpose,
+            String deviceKey,
+            String codeHash,
+            int attempts,
+            Instant expiresAt,
+            Instant usedAt) {
+        this(id, phoneHash, null, purpose, deviceKey, codeHash, attempts, expiresAt, usedAt);
+    }
+
+    public static OtpChallenge create(
+            UUID id,
+            String phoneHash,
+            byte[] phoneEnc,
+            OtpPurpose purpose,
+            String deviceKey,
+            String codeHash,
+            Instant expiresAt) {
+        return new OtpChallenge(id, phoneHash, phoneEnc, purpose, deviceKey, codeHash, 0, expiresAt, null);
     }
 
     public static OtpChallenge create(
@@ -42,7 +68,7 @@ public final class OtpChallenge {
             String deviceKey,
             String codeHash,
             Instant expiresAt) {
-        return new OtpChallenge(id, phoneHash, purpose, deviceKey, codeHash, 0, expiresAt, null);
+        return new OtpChallenge(id, phoneHash, null, purpose, deviceKey, codeHash, 0, expiresAt, null);
     }
 
     public void assertUsable(Instant now, int maxAttempts) {
@@ -70,6 +96,7 @@ public final class OtpChallenge {
 
     public UUID id() { return id; }
     public String phoneHash() { return phoneHash; }
+    public byte[] phoneEnc() { return phoneEnc == null ? null : phoneEnc.clone(); }
     public OtpPurpose purpose() { return purpose; }
     public String deviceKey() { return deviceKey; }
     public String codeHash() { return codeHash; }

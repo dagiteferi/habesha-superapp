@@ -20,6 +20,9 @@ public class OtpTokenEntity {
     @Column(name = "phone_hash", nullable = false)
     private String phoneHash;
 
+    @Column(name = "phone_enc")
+    private byte[] phoneEnc;
+
     @Column(name = "purpose", nullable = false)
     private String purpose;
 
@@ -41,11 +44,12 @@ public class OtpTokenEntity {
     protected OtpTokenEntity() {}
 
     public OtpTokenEntity(
-            String tokenHash, UUID challengeId, String phoneHash, String purpose,
+            String tokenHash, UUID challengeId, String phoneHash, byte[] phoneEnc, String purpose,
             String deviceKey, Instant expiresAt, Instant now) {
         this.tokenHash = tokenHash;
         this.challengeId = challengeId;
         this.phoneHash = phoneHash;
+        this.phoneEnc = phoneEnc;
         this.purpose = purpose;
         this.deviceKey = deviceKey;
         this.expiresAt = expiresAt;
@@ -56,6 +60,7 @@ public class OtpTokenEntity {
     public String getTokenHash() { return tokenHash; }
     public UUID getChallengeId() { return challengeId; }
     public String getPhoneHash() { return phoneHash; }
+    public byte[] getPhoneEnc() { return phoneEnc; }
     public String getPurpose() { return purpose; }
     public String getDeviceKey() { return deviceKey; }
     public Instant getExpiresAt() { return expiresAt; }
