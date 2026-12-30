@@ -18,21 +18,35 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.text.ParseException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 @Component
 public class LocalJwtTokenService implements TokenIssuerPort {
 
+    private static final Set<String> LOCAL_LOGIN_PROFILES = Set.of("dev", "test");
+
     private final byte[] signingKey;
     private final String issuer;
     private final String audience;
+    private final boolean localLoginAllowed;
 
-    public LocalJwtTokenService(IdentityProperties properties) {
+    public LocalJwtTokenService(IdentityProperties properties, Environment environment) {
         String env = properties.environment() == null ? "dev" : properties.environment();
+        String normalizedEnv = env.trim().toLowerCase(Locale.ROOT);
+        boolean hasLocalProfile = Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(LOCAL_LOGIN_PROFILES::contains);
+        this.localLoginAllowed = hasLocalProfile
+                && !"prod".equals(normalizedEnv)
+                && !"production".equals(normalizedEnv)
+                && !"staging".equals(normalizedEnv);
         String configured = properties.jwt().localSigningSecret();
         if (configured != null && !configured.isBlank()) {
             byte[] decoded;
@@ -65,6 +79,10 @@ public class LocalJwtTokenService implements TokenIssuerPort {
             List<String> permissions,
             UUID sessionId,
             int ttlSeconds) {
+        if (!localLoginAllowed) {
+            throw new IllegalStateException(
+                    "Local login access token signing is forbidden outside 'dev'/'test' profiles");
+        }
         Instant now = Instant.now();
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
                 .issuer(issuer)

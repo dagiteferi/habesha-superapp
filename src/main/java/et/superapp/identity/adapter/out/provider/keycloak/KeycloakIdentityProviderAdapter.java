@@ -34,7 +34,7 @@ import org.springframework.web.client.RestClient;
  * Raw phone numbers, PINs, and tokens are never logged.
  */
 @Component
-@ConditionalOnProperty(name = "identity.keycloak.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "identity.keycloak.enabled", havingValue = "true", matchIfMissing = true)
 public class KeycloakIdentityProviderAdapter implements IdentityProviderPort {
 
     private static final Logger log = LoggerFactory.getLogger(KeycloakIdentityProviderAdapter.class);

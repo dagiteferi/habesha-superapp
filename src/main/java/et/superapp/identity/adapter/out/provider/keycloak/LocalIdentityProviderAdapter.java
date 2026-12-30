@@ -13,14 +13,17 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
- * Local in-process IdentityProviderPort used when identity.keycloak.enabled=false (dev/unit/SpringBoot tests).
+ * Local in-process IdentityProviderPort used ONLY under explicit {@code dev} or {@code test}
+ * profiles when {@code identity.keycloak.enabled=false}.
  * Stores only slow salted PBKDF2 hashes of PINs, never plaintext.
  */
 @Component
-@ConditionalOnProperty(name = "identity.keycloak.enabled", havingValue = "false", matchIfMissing = true)
+@Profile({"dev", "test"})
+@ConditionalOnProperty(name = "identity.keycloak.enabled", havingValue = "false")
 public class LocalIdentityProviderAdapter implements IdentityProviderPort {
 
     private final CryptoPort crypto;

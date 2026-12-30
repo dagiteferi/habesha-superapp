@@ -42,6 +42,8 @@ public class RegistrationService {
     private final int accessTtlSeconds;
     private final int refreshTtlSeconds;
 
+    private final boolean keycloakEnabled;
+
     public RegistrationService(
             OtpService otpService,
             UserStorePort userStore,
@@ -53,6 +55,7 @@ public class RegistrationService {
             AuditLogPort audit,
             @Value("${identity.tenant-id:00000000-0000-0000-0000-000000000001}") UUID tenantId,
             @Value("${identity.keycloak.customer-realm:superapp-customers}") String customerRealm,
+            @Value("${identity.keycloak.enabled:true}") boolean keycloakEnabled,
             @Value("${identity.access-ttl-seconds:900}") int accessTtlSeconds,
             @Value("${identity.refresh-ttl-seconds:604800}") int refreshTtlSeconds) {
         this.otpService = otpService;
@@ -65,6 +68,7 @@ public class RegistrationService {
         this.audit = audit;
         this.tenantId = tenantId;
         this.customerRealm = customerRealm;
+        this.keycloakEnabled = keycloakEnabled;
         this.accessTtlSeconds = accessTtlSeconds;
         this.refreshTtlSeconds = refreshTtlSeconds;
     }
@@ -105,17 +109,20 @@ public class RegistrationService {
                 idpTokens.refreshToken() == null ? null : crypto.encrypt(idpTokens.refreshToken()),
                 null, now.plusSeconds(refreshTtlSeconds), null, null, null));
 
-        String accessToken = tokenIssuer.issueAccessToken(
-                userId, null, UserKind.customer,
-                List.of("customer"),
-                List.of("PROFILE:READ", "DEVICE:MANAGE", "SESSION:MANAGE"),
-                sessionId, accessTtlSeconds);
+        String accessToken = keycloakEnabled
+                ? idpTokens.accessToken()
+                : tokenIssuer.issueAccessToken(
+                        userId, null, UserKind.customer,
+                        List.of("customer"),
+                        List.of("PROFILE:READ", "DEVICE:MANAGE", "SESSION:MANAGE"),
+                        sessionId, accessTtlSeconds);
+        int expiresIn = keycloakEnabled ? idpTokens.expiresIn() : accessTtlSeconds;
 
         outbox.append(new UserRegisteredEvent(userId, UserKind.customer.name()), tenantId, sessionId, requestId);
         outbox.append(new DeviceChangedEvent(userId, null, device.id()), tenantId, sessionId, requestId);
         audit.record(userId.toString(), "USER_REGISTER", userId.toString(), requestId, "SUCCESS");
 
-        return new RegistrationResult(userId, accessToken, refreshToken, accessTtlSeconds);
+        return new RegistrationResult(userId, accessToken, refreshToken, expiresIn);
     }
 
     public record RegistrationResult(UUID userId, String accessToken, String refreshToken, int expiresIn) {}
